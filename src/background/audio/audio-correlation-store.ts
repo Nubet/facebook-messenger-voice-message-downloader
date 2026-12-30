@@ -154,6 +154,36 @@ export class AudioCorrelationStore {
     return null
   }
 
+  async getIdentityCandidates(playerId: string, context: ExecutionContext): Promise<AudioCandidate[]> {
+    await this.readyPromise
+    this.cleanup()
+    const matched = this.readyCandidates.get(this.getPlayerKey(playerId, context))
+    if (!matched) return []
+    const alternatives = [...this.audio.values()]
+      .map((record) => record.candidate)
+      .filter((candidate) =>
+        sameContext(candidate.context, context) &&
+        !sameAudio(candidate, matched.candidate) &&
+        Math.abs(candidate.durationMs - matched.candidate.durationMs) <= this.durationToleranceMs
+      )
+    return [matched.candidate, ...alternatives]
+  }
+
+  async updateContentHash(candidate: AudioCandidate, contentHash: string): Promise<void> {
+    await this.readyPromise
+    // Enrich existing records only: an in-flight read must not resurrect a closed tab.
+    for (const records of [this.audio, this.readyCandidates]) {
+      for (const record of records.values()) {
+        if (
+          record.candidate.url === candidate.url &&
+          sameContext(record.candidate.context, candidate.context)
+        )
+          record.candidate = {...record.candidate, contentHash}
+      }
+    }
+    await this.persist()
+  }
+
   async unregisterPlayer(playerId: string, context: ExecutionContext): Promise<void> {
     await this.readyPromise
     const key = this.getPlayerKey(playerId, context)
@@ -211,7 +241,14 @@ export class AudioCorrelationStore {
       }
       for (const record of this.audio.values()) {
         if (
+          sameContext(record.candidate.context, context) &&
           record.candidate.url !== readyCandidate.candidate.url &&
+          sameAudio(record.candidate, readyCandidate.candidate)
+        ) this.log('correlation.audio.alias', {
+          playerId, source: record.candidate.source, url: record.candidate.url,
+        })
+        if (
+          !sameAudio(record.candidate, readyCandidate.candidate) &&
           sameContext(record.candidate.context, context) &&
           overlaps(record.candidate.durationMs)
         ) {
@@ -394,6 +431,13 @@ export class AudioCorrelationStore {
   private getAudioKey(candidate: AudioCandidate) {
     return `${getContextKey(candidate.context)}:audio:${candidate.url}`
   }
+}
+
+function sameAudio(left: AudioCandidate, right: AudioCandidate) {
+  return (
+    left.url === right.url ||
+    (left.contentHash !== undefined && left.contentHash === right.contentHash)
+  )
 }
 
 function sameContext(left: ExecutionContext, right: ExecutionContext) {

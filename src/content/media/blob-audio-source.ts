@@ -1,6 +1,7 @@
 import type {AudioCandidate} from '../../domain/audio/audio-candidate'
 import {isRecord} from '../../shared/is-record'
-import {diagnosticInfo} from '../../shared/diagnostics'
+import {diagnosticInfo, diagnosticError} from '../../shared/diagnostics'
+import {fingerprintAudio} from '../../infrastructure/audio/audio-fingerprint'
 
 type BlobDetectedMessage = {
   source: 'VOICE_MESSAGE_DOWNLOADER'
@@ -87,9 +88,8 @@ export class BlobAudioSource {
       mimeType: message.blobType,
       durationMs: message.durationMs,
     })
-    const url = message.blobData
-      ? URL.createObjectURL(new Blob([message.blobData], {type: message.blobType}))
-      : message.blobUrl
+    const blob = message.blobData ? new Blob([message.blobData], {type: message.blobType}) : null
+    const url = blob ? URL.createObjectURL(blob) : message.blobUrl
 
     if (message.blobData) {
       this.ownedUrls.add(url)
@@ -102,13 +102,27 @@ export class BlobAudioSource {
       }
     }
 
-    this.onCandidate({
+    const candidate: AudioCandidate = {
       url,
       durationMs: message.durationMs,
       mimeType: message.blobType,
       source: 'blob',
       context: {tabId: null, frameId: 0},
-    })
+    }
+    if (!blob) {
+      this.onCandidate(candidate)
+      return
+    }
+    void blob.arrayBuffer()
+      .then(fingerprintAudio)
+      .catch((error: unknown) => {
+        diagnosticError('audio.fingerprint.failed', error, {source: 'blob'})
+        return undefined
+      })
+      .then((contentHash) => {
+        if (this.listening && this.ownedUrls.has(url))
+          this.onCandidate({...candidate, contentHash})
+      })
   }
 }
 

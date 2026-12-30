@@ -1,3 +1,5 @@
+import {readAudio} from '../infrastructure/audio/audio-reader'
+import {fingerprintAudio} from '../infrastructure/audio/audio-fingerprint'
 import {NetworkAudioSource} from './media/network-audio-source'
 import {registerTranscriptionHosts} from './transcription-hosts'
 import {browserMessaging} from '../infrastructure/browser/browser-messaging'
@@ -59,8 +61,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
       : undefined
   )
   diagnosticInfo('audio.resolve.background', {playerId: message.playerId, context})
-  void correlationStore
-    .getCandidate(message.playerId, context, true)
+  void resolveUniqueCandidate(message.playerId, context)
     .then((candidate) => {
       respond(
         candidate && isAllowedDownloadUrl(candidate.url)
@@ -86,11 +87,37 @@ browserStorage.subscribeToSettings((settings) => {
 })
 
 browserMessaging.subscribeToAudioCandidates((candidate, sender) => {
-  diagnosticInfo('audio.candidate.received', {candidate: withSenderContext(candidate, sender)})
-  void correlationStore
-    .registerAudio(withSenderContext(candidate, sender))
+  const scoped = withSenderContext(candidate, sender)
+  diagnosticInfo('audio.candidate.received', {candidate: scoped})
+  void correlationStore.registerAudio(scoped)
     .catch((error) => diagnosticError('correlation.register-audio.failed', error))
 })
+
+async function resolveUniqueCandidate(playerId: string, context: ExecutionContext) {
+  const sources = await correlationStore.getIdentityCandidates(playerId, context)
+  // Read network bytes only to resolve a small set of competing sources on demand.
+  // A large set remains ambiguous rather than fetching an entire chat's media.
+  if (sources.length > 1 && sources.length <= 4) {
+    for (const candidate of sources) {
+      if (
+        candidate.source !== 'network' ||
+        candidate.contentHash ||
+        !isAllowedDownloadUrl(candidate.url)
+      ) continue
+      try {
+        diagnosticInfo('audio.fingerprint.started', {playerId, url: candidate.url})
+        const bytes = await readAudio(candidate.url, AbortSignal.timeout(10_000))
+        await correlationStore.updateContentHash(candidate, await fingerprintAudio(bytes))
+        diagnosticInfo('audio.fingerprint.completed', {
+          playerId, source: candidate.source, bytes: bytes.byteLength,
+        })
+      } catch (error) {
+        diagnosticError('audio.fingerprint.failed', error, {playerId, url: candidate.url})
+      }
+    }
+  }
+  return correlationStore.getCandidate(playerId, context, true)
+}
 
 browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => {
   adoptDiagnosticTrace(registration.playerId, registration.trace)

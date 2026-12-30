@@ -29,7 +29,8 @@ describe('page-owned Blob audio', () => {
       blobData,
     }
     receive({source: page, data})
-    expect(onCandidate).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(onCandidate).toHaveBeenCalledOnce())
+    expect(onCandidate.mock.calls[0][0].contentHash).toMatch(/^[a-f0-9]{64}$/)
     const url = onCandidate.mock.calls[0][0].url
     await expect(fetch(url)).resolves.toBeInstanceOf(Response)
     // A forged ArrayBuffer label cannot pass the native buffer brand check.

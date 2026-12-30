@@ -53,6 +53,8 @@ function isAudioCandidate(value: unknown): value is AudioCandidate {
 
   return (
     typeof value.url === 'string' &&
+    (value.contentHash === undefined ||
+      (typeof value.contentHash === 'string' && /^[a-f0-9]{64}$/.test(value.contentHash))) &&
     typeof value.durationMs === 'number' &&
     (value.mimeType === null || typeof value.mimeType === 'string') &&
     (value.source === 'network' || value.source === 'blob') &&

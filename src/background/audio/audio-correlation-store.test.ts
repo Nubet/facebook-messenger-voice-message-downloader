@@ -17,6 +17,46 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
+  it.each(['blob', 'network'] as const)(
+    'allows transcription when identical Blob and CDN bytes are captured with %s first',
+    async (firstSource) => {
+      const store = new AudioCorrelationStore()
+      const contentHash = 'a'.repeat(64)
+      const blob = createCandidate({source: 'blob', url: 'blob:voice', durationMs: 5187, contentHash})
+      const network = createCandidate({durationMs: 5187})
+      await store.registerPlayer('voice', 5187, context)
+      for (const source of firstSource === 'blob' ? [blob, network] : [network, blob])
+        await store.registerAudio(source)
+      expect(await store.getCandidate('voice', context)).not.toBeNull()
+      expect(await store.getCandidate('voice', context, true)).toBeNull()
+      expect(await store.getIdentityCandidates('voice', context)).toHaveLength(2)
+      await store.updateContentHash(network, contentHash)
+      expect(await store.getIdentityCandidates('voice', context)).toHaveLength(1)
+      expect(await store.getCandidate('voice', context, true)).not.toBeNull()
+    }
+  )
+
+  it('keeps different recordings with the same duration ambiguous', async () => {
+    const store = new AudioCorrelationStore()
+    await store.registerPlayer('voice', 5187, context)
+    await store.registerAudio(createCandidate({durationMs: 5187, contentHash: 'a'.repeat(64)}))
+    await store.registerAudio(createCandidate({
+      source: 'blob', url: 'blob:different-voice', durationMs: 5187, contentHash: 'b'.repeat(64),
+    }))
+    expect(await store.getCandidate('voice', context, true)).toBeNull()
+  })
+
+  it('does not restore closed-tab sources when a fingerprint finishes later', async () => {
+    const store = new AudioCorrelationStore()
+    const candidate = createCandidate()
+    await store.registerPlayer('voice', 4000, context)
+    await store.registerAudio(candidate)
+    await store.clearTab(context.tabId!)
+    await store.updateContentHash(candidate, 'a'.repeat(64))
+    await store.registerPlayer('replacement', 4000, context)
+    expect(await store.getCandidate('replacement', context)).toBeNull()
+  })
+
   it.each(['before', 'after'] as const)(
     'rebinds captured audio when a replacement registers %s the old player is removed',
     async (order) => {
