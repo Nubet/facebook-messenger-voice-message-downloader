@@ -32,6 +32,8 @@ export type AudioCorrelationStoreOptions = {
 export class AudioCorrelationStore {
   private readonly log: NonNullable<AudioCorrelationStoreOptions['onDiagnostic']>
   private readonly players = new Map<string, PlayerRecord>()
+  private readonly connected = new Map<string, PlayerRecord>()
+  private readonly alternatives = new Map<string, AudioRecord>()
   private readonly audio = new Map<string, AudioRecord>()
   private readonly readyCandidates = new Map<
     string,
@@ -75,6 +77,7 @@ export class AudioCorrelationStore {
           context: record.candidate.context,
         })),
     })
+    this.connected.set(playerKey, {playerId, durationMs, context, createdAt: this.now()})
     const existing = this.readyCandidates.get(playerKey)
     if (
       existing &&
@@ -129,6 +132,7 @@ export class AudioCorrelationStore {
       waitingPlayers: [...this.players.values()].slice(0, 12),
     })
 
+    this.alternatives.set(this.getAudioKey(candidate), {candidate, createdAt: this.now()})
     const match = this.findPlayerMatch(candidate)
     if (match) {
       this.players.delete(match.key)
@@ -159,7 +163,7 @@ export class AudioCorrelationStore {
     this.cleanup()
     const matched = this.readyCandidates.get(this.getPlayerKey(playerId, context))
     if (!matched) return []
-    const alternatives = [...this.audio.values()]
+    const alternatives = [...this.alternatives.values()]
       .map((record) => record.candidate)
       .filter((candidate) =>
         sameContext(candidate.context, context) &&
@@ -172,7 +176,7 @@ export class AudioCorrelationStore {
   async updateContentHash(candidate: AudioCandidate, contentHash: string): Promise<void> {
     await this.readyPromise
     // Enrich existing records only: an in-flight read must not resurrect a closed tab.
-    for (const records of [this.audio, this.readyCandidates]) {
+    for (const records of [this.audio, this.readyCandidates, this.alternatives]) {
       for (const record of records.values()) {
         if (
           record.candidate.url === candidate.url &&
@@ -188,6 +192,7 @@ export class AudioCorrelationStore {
     await this.readyPromise
     const key = this.getPlayerKey(playerId, context)
     this.players.delete(key)
+    this.connected.delete(key)
     // Removal alone does not prove which message replaced this DOM node.
     // Keep ownership rather than releasing audio into duration-based discovery.
     this.log('correlation.player.removed', {playerId, context})
@@ -216,7 +221,7 @@ export class AudioCorrelationStore {
       const duration = readyCandidate.candidate.durationMs
       const overlaps = (durationMs: number) =>
         Math.abs(durationMs - duration) <= this.durationToleranceMs
-      for (const [otherKey, record] of this.players) {
+      for (const [otherKey, record] of this.connected) {
         if (
           otherKey !== key &&
           sameContext(record.context, context) &&
@@ -236,7 +241,7 @@ export class AudioCorrelationStore {
           return null
         }
       }
-      for (const record of this.audio.values()) {
+      for (const record of this.alternatives.values()) {
         if (
           sameContext(record.candidate.context, context) &&
           record.candidate.url !== readyCandidate.candidate.url &&
@@ -285,10 +290,13 @@ export class AudioCorrelationStore {
 
   async clearTab(tabId: number) {
     await this.readyPromise
+    for (const [key, record] of this.connected) {
+      if (record.context.tabId === tabId) this.connected.delete(key)
+    }
     for (const [key, record] of this.players) {
       if (record.context.tabId === tabId) this.players.delete(key)
     }
-    for (const records of [this.audio, this.readyCandidates]) {
+    for (const records of [this.audio, this.readyCandidates, this.alternatives]) {
       for (const [key, record] of records) {
         if (record.candidate.context.tabId === tabId) records.delete(key)
       }
@@ -301,6 +309,12 @@ export class AudioCorrelationStore {
     const state = await this.persistence.load().catch(() => null)
     if (!state) return
 
+    for (const record of state.connected ?? state.players) {
+      if (isPlayerRecord(record)) this.connected.set(this.getPlayerKey(record.playerId, record.context), record)
+    }
+    for (const record of state.alternatives ?? state.audio) {
+      if (isAudioRecord(record)) this.alternatives.set(this.getAudioKey(record.candidate), record)
+    }
     state.players.forEach((record) => {
       if (isPlayerRecord(record)) {
         this.players.set(this.getPlayerKey(record.playerId, record.context), record)
@@ -411,6 +425,8 @@ export class AudioCorrelationStore {
 
   private serialize(): PersistedCorrelationState {
     return {
+      connected: [...this.connected.values()],
+      alternatives: [...this.alternatives.values()],
       matches: [...this.readyCandidates.values()].map((record) => ({
         ...record,
         durationMs: record.candidate.durationMs,

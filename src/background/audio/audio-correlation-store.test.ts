@@ -188,6 +188,18 @@ describe('audio correlation store', () => {
     expect(match).toBeNull()
   })
 
+  it('retains ambiguity evidence beyond discovery expiry', async () => {
+    let now = 1000
+    const store = new AudioCorrelationStore({now: () => now, ttlMs: 100})
+    await store.registerPlayer('first', 4000, context)
+    await store.registerAudio(createCandidate())
+    await store.registerPlayer('second', 4200, context)
+    now += 101
+    expect(await store.getCandidate('first', context, true)).toBeNull()
+    await store.unregisterPlayer('second', context)
+    expect(await store.getCandidate('first', context, true)).not.toBeNull()
+  })
+
   it('expires stale records', async () => {
     let now = 1_000
     const store = new AudioCorrelationStore({now: () => now, ttlMs: 100})
