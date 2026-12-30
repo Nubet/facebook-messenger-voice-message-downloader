@@ -85,6 +85,8 @@ export default function initial() {
   })
   const blobAudioSource = new BlobAudioSource((candidate) => {
     browserMessaging.sendAudioCandidateToBackground(candidate)
+  }, (url) => {
+    chrome.runtime.sendMessage({type: 'audio.revoked', url}, () => void chrome.runtime.lastError)
   })
   let unsubscribeNetworkCandidates = () => {}
   let unsubscribeBlobDownloads = () => {}

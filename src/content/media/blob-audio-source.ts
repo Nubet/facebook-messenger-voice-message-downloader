@@ -18,7 +18,10 @@ export class BlobAudioSource {
   private listening = false
   private ownedUrls = new Set<string>()
 
-  constructor(private readonly onCandidate: AudioCandidateHandler) {}
+  constructor(
+    private readonly onCandidate: AudioCandidateHandler,
+    private readonly onRevoked: (url: string) => void = () => {}
+  ) {}
 
   start() {
     if (this.listening) return
@@ -35,7 +38,7 @@ export class BlobAudioSource {
     this.listening = false
     this.postCaptureState(false)
     window.removeEventListener('message', this.handleMessage)
-    this.ownedUrls.forEach((url) => URL.revokeObjectURL(url))
+    this.ownedUrls.forEach((url) => { URL.revokeObjectURL(url); this.onRevoked(url) })
     this.ownedUrls.clear()
   }
 
@@ -97,6 +100,7 @@ export class BlobAudioSource {
         const oldest = this.ownedUrls.values().next().value
         if (oldest) {
           URL.revokeObjectURL(oldest)
+          this.onRevoked(oldest)
           this.ownedUrls.delete(oldest)
         }
       }

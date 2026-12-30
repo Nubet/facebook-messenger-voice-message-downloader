@@ -288,6 +288,16 @@ export class AudioCorrelationStore {
     return candidate
   }
 
+  async revokeAudio(url: string, context: ExecutionContext) {
+    await this.readyPromise
+    for (const records of [this.audio, this.readyCandidates, this.alternatives]) {
+      for (const [key, record] of records) {
+        if (record.candidate.url === url && sameContext(record.candidate.context, context)) records.delete(key)
+      }
+    }
+    await this.persist()
+  }
+
   async clearTab(tabId: number) {
     await this.readyPromise
     for (const [key, record] of this.connected) {

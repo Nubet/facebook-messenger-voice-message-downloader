@@ -19,6 +19,14 @@ const correlationStore = new AudioCorrelationStore({
   onDiagnostic: diagnosticInfo,
 })
 registerTranscriptionHosts()
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id !== chrome.runtime.id || sender.tab?.id === undefined ||
+      !message || message.type !== 'audio.revoked' || typeof message.url !== 'string' ||
+      !message.url.startsWith('blob:')) return
+  void correlationStore.revokeAudio(message.url, {
+    tabId: sender.tab.id, frameId: sender.frameId ?? 0, documentId: sender.documentId,
+  })
+})
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void correlationStore.clearTab(tabId)
