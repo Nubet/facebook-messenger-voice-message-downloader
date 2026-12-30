@@ -27,7 +27,7 @@ describe('audio correlation store', () => {
       await store.registerPlayer('voice', 5187, context)
       for (const source of firstSource === 'blob' ? [blob, network] : [network, blob])
         await store.registerAudio(source)
-      expect(await store.getCandidate('voice', context)).not.toBeNull()
+      expect(await store.getCandidate('voice', context)).toBeNull()
       expect(await store.getCandidate('voice', context, true)).toBeNull()
       expect(await store.getIdentityCandidates('voice', context)).toHaveLength(2)
       await store.updateContentHash(network, contentHash)
@@ -69,7 +69,7 @@ describe('audio correlation store', () => {
       if (order === 'after') await store.registerPlayer('replacement', 5187, context)
       expect(await store.getCandidate('replacement', context)).toBeNull()
       expect(await store.getCandidate('replacement', context, true)).toBeNull()
-      expect(await store.getCandidate('old-player', context)).toEqual(candidate)
+      expect(await store.getCandidate('old-player', context, false)).toEqual(candidate)
     }
   )
 
@@ -80,7 +80,7 @@ describe('audio correlation store', () => {
     await store.registerPlayer('different-player', 5187, context)
     await store.unregisterPlayer('old-player', {...context, documentId: 'other'})
     expect(await store.getCandidate('different-player', context)).toBeNull()
-    expect(await store.getCandidate('old-player', context)).not.toBeNull()
+    expect(await store.getCandidate('old-player', context, false)).not.toBeNull()
   })
 
   it('retains all matched messages while models download and another message transcribes', async () => {
@@ -164,7 +164,7 @@ describe('audio correlation store', () => {
     )
     expect(await store.getCandidate('first', context, true)).toBeNull()
     expect(await store.getCandidate('second', context, true)).toBeNull()
-    expect(await store.getCandidate('first', context)).not.toBeNull()
+    expect(await store.getCandidate('first', context)).toBeNull()
   })
   it('matches an audio candidate to a registered player', async () => {
     const store = new AudioCorrelationStore()
@@ -198,6 +198,18 @@ describe('audio correlation store', () => {
     expect(await store.getCandidate('first', context, true)).toBeNull()
     await store.unregisterPlayer('second', context)
     expect(await store.getCandidate('first', context, true)).not.toBeNull()
+  })
+
+  it('removes ready and waiting sources after revocation', async () => {
+    const store = new AudioCorrelationStore()
+    const candidate = createCandidate({source: 'blob', url: 'blob:revoked'})
+    await store.registerPlayer('voice', 4000, context)
+    await store.registerAudio(candidate)
+    await store.revokeAudio(candidate.url, {...context, documentId: 'other'})
+    expect(await store.getCandidate('voice', context)).toEqual(candidate)
+    await store.revokeAudio(candidate.url, context)
+    expect(await store.getCandidate('voice', context)).toBeNull()
+    expect(await store.getIdentityCandidates('voice', context)).toEqual([])
   })
 
   it('expires stale records', async () => {

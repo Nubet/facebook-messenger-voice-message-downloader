@@ -199,7 +199,7 @@ export class AudioCorrelationStore {
     await this.persist()
   }
 
-  async getCandidate(playerId: string, context: ExecutionContext, requireUnique = false) {
+  async getCandidate(playerId: string, context: ExecutionContext, requireUnique = true) {
     await this.readyPromise
     this.cleanup()
 
