@@ -61,13 +61,14 @@ export class RuntimeController {
       })
     if (patch.modelTask) diagnosticInfo('models.state', {task: patch.modelTask})
     this.listeners.forEach((listener) => listener(this.snapshot))
-    if (patch.transcription && this.idleTimer) {
+    if ((patch.transcription || patch.modelTask?.status === 'downloading') && this.idleTimer) {
       clearTimeout(this.idleTimer)
       this.idleTimer = null
     }
     if (
-      patch.transcription &&
-      ['done', 'error', 'model-required', 'language-required'].includes(patch.transcription.status)
+      this.snapshot.modelTask.status !== 'downloading' &&
+      (patch.transcription || patch.modelTask) &&
+      ['done', 'error', 'model-required', 'language-required'].includes(this.snapshot.transcription.status)
     ) {
       if (this.idleTimer) clearTimeout(this.idleTimer)
       // Pending setup retains audio briefly; no audio or transcript is written to disk.
