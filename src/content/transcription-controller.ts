@@ -3,7 +3,6 @@ import {TranscriptionRuntimeClient} from '../infrastructure/browser/transcriptio
 import {transcriptionSettings} from '../infrastructure/browser/transcription-settings'
 import {resolvePlayerAudio} from '../infrastructure/browser/browser-audio-resolver'
 import {readAudio} from '../infrastructure/audio/audio-reader'
-import {isRuntimeCommand} from '../messaging/transcription-messages'
 import {injectVoiceActions} from './ui/transcription-panel'
 import {diagnosticInfo, startDiagnosticSpan, adoptDiagnosticTrace} from '../shared/diagnostics'
 import {TranscriptCache} from '../application/transcription/transcript-cache'
@@ -20,43 +19,6 @@ export class ContentTranscriptionController {
       this.transcripts.set(this.active.source, snapshot.transcription.result)
     this.active?.ui?.update(snapshot)
   })
-
-  constructor() {
-    chrome.runtime.onConnect.addListener(this.connectModels)
-  }
-
-  private connectModels = (port: chrome.runtime.Port) => {
-    if (port.name !== 'transcription-models' || port.sender?.id !== chrome.runtime.id) return
-    const unsubscribe = this.runtime.subscribe((snapshot) => {
-      try {
-        port.postMessage({snapshot})
-      } catch {
-        /* Popup was closed. */
-      }
-    })
-    const report = (error: unknown) => {
-      try {
-        port.postMessage({error: error instanceof Error ? error.message : 'Operation failed.'})
-      } catch {
-        /* Popup was closed. */
-      }
-    }
-    const onCommand = (message: unknown) => {
-      if (
-        !isRuntimeCommand(message) ||
-        !['snapshot', 'install', 'remove', 'cancel-install'].includes(message.type)
-      )
-        return
-      const command = message.type === 'install' ? {...message, resume: false} : message
-      void this.runtime.command(command).catch(report)
-    }
-    port.onMessage.addListener(onCommand)
-    port.onDisconnect.addListener(() => {
-      unsubscribe()
-      port.onMessage.removeListener(onCommand)
-    })
-    void this.runtime.command({type: 'snapshot'}).catch(report)
-  }
 
   attachPlayer(playerId: string, player: DetectedPlayer, download: () => Promise<void>) {
     const ui = injectVoiceActions(player.injectionTarget, download, {
@@ -87,11 +49,12 @@ export class ContentTranscriptionController {
           const cached = this.transcripts.get(url)
           if (this.active?.id === playerId) this.active.source = url
           if (reuse && cached && (language === 'auto' || cached.language === language)) {
+            this.active = null
             span.end()
             return cached
           }
           const audio = url.startsWith('blob:') ? await readAudio(url, abort.signal) : url
-          if (this.generation !== generation || !player.root.isConnected) {
+          if (this.generation !== generation) {
             span.end()
             return
           }
@@ -133,6 +96,5 @@ export class ContentTranscriptionController {
     this.transcripts.clear()
     this.unsubscribe()
     this.runtime.dispose()
-    chrome.runtime.onConnect.removeListener(this.connectModels)
   }
 }

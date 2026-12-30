@@ -11,7 +11,7 @@ export function LanguagePreference() {
     let active = true
     const refresh = () => {
       void transcriptionSettings.getLanguage().then((value) => {
-        if (active) setLanguage(value)
+        if (active) { setLanguage(value); setError('') }
       }).catch(() => {
         if (active) setError('Could not load audio language. Reopen this page to retry.')
       }).finally(() => { if (active) setLoading(false) })

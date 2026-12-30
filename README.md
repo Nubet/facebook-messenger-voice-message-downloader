@@ -15,7 +15,7 @@ The extension detects supported voice-message players and adds a `Download` butt
 - Transcribes voice messages on your device without saving an audio file
 - Downloads language models only after approval and reuses them locally
 - Supports automatic language detection and manual language selection
-- Manages installed models in the popup or a dedicated model manager
+- Manages downloaded languages on a dedicated extension page
 - Keeps audio matching scoped to the current tab, frame, and page document
 - Uses the browser's native download manager for network audio
 - Lets the popup enable or disable processing
@@ -32,9 +32,9 @@ Click `Transcribe` next to a voice message. The first use asks to download the r
 
 Recognition runs in a packaged TinyASR WebAssembly worker. Audio is decoded to mono 16 kHz PCM in memory; no audio file download or upload is needed. Models are pinned to an upstream revision, checked against their exact byte size and Git blob digest, and stored in the extension's IndexedDB. Once installed, models can transcribe already available audio without a network connection.
 
-The popup provides the default audio language, download progress, cancellation and removal of installed models. Its model controls use the active Messenger/Facebook tab as the runtime host, so closing the popup does not stop a download. `Open model manager` opens an independent extension tab, including when Messenger is not open. Keep the owning Messenger tab or model manager open until its download completes; interrupted downloads can be retried.
+The popup provides the default audio language and `Manage languages`, which opens an independent extension page even when Messenger is not open. Search for a language to download only its missing files, see occupied storage, or remove a downloaded language group. Languages sharing one package reuse the same files. Shared speech-detection files cannot be removed while downloaded languages depend on them. Downloads show combined progress across all required files. Keep the page that started a download open until it finishes; interrupted downloads can be retried.
 
-One transcription runs per Messenger tab. Starting another replaces the previous operation. The panel supports copying text, choosing a different language and cancellation. Uncertain language detection asks for a manual choice. Audio is held temporarily in memory and expires after ten minutes of inactivity. Transcripts are not persisted; hiding the panel or leaving the page clears its result. Voice messages are limited to ten minutes and 64 MiB of encoded audio to bound local resource use.
+One transcription runs per Messenger tab. Starting another replaces the previous operation. `Exit`, Escape and clicking the backdrop dismiss the dialog without cancelling its work. Cancellation is a separate action. Completed messages show `View transcript`; reopening the result does not run recognition again. Changing language requires `Transcribe again`, and the previous text remains available during the new attempt. Uncertain language detection asks for a manual choice. Audio is held temporarily in memory and expires after ten minutes of inactivity. Results are not persisted: a tab-memory cache keeps the 20 most recently accessed audio sources, using exact source URLs rather than message duration to avoid returning another message's text after Messenger replaces its player. Reloading or leaving the page clears the cache. Voice messages are limited to ten minutes and 64 MiB of encoded audio to bound local resource use.
 
 Chrome and Firefox share the same application logic, IndexedDB repository, worker and interface through Extension.js. Browser-specific manifest fields configure Chrome MV3 and Firefox MV2 CSP and resource declarations. No Chrome-only offscreen API is required.
 
@@ -42,7 +42,7 @@ Chrome and Firefox share the same application logic, IndexedDB repository, worke
 
 The extension has five runtime parts
 
-- Popup: stores preferences and manages local transcription models
+- Popup: stores preferences and opens language management
 - Content script: finds voice-message players and injects Download and Transcribe actions
 - Main-world interceptor: observes audio Blobs created by page code
 - Background: observes network audio, correlates players with audio candidates, validates URLs, and starts downloads
@@ -66,7 +66,7 @@ Host access is limited to the media hosts used by Facebook, Messenger, related C
 
 Audio and transcripts are processed locally and are not uploaded. The extension has no analytics, tracking service, transcription API or user account system. Installing a model makes a standard HTTPS request to GitHub's raw file host, which can observe normal request metadata such as your IP address. Audio may still need to be fetched from Facebook's media servers before it is processed.
 
-Models are stored in the browser profile and can be removed from the popup or model manager. Audio and transcripts are never written to extension storage or diagnostic logs.
+Models are stored in the browser profile and can be removed through `Manage languages`. Audio and transcripts are never written to extension storage or diagnostic logs.
 
 
 ## Validation

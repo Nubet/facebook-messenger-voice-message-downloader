@@ -64,7 +64,9 @@ export class ModelManager {
           ? {status: 'idle'}
           : {
               status: 'error',
-              message: error instanceof Error ? error.message : 'Model download failed.',
+              message: error instanceof TypeError
+                ? 'Could not download language files. Check your connection and retry.'
+                : error instanceof Error ? error.message : 'Model download failed. Try again.',
             }
       )
       return false

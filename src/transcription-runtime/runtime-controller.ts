@@ -140,6 +140,7 @@ export class RuntimeController {
         this.generation++
         this.preparing?.abort()
         this.service.release()
+        if (this.snapshot.modelTask.status === 'error') this.update({modelTask: {status: 'idle'}})
         if (this.idleTimer) clearTimeout(this.idleTimer)
         return
       case 'install': {

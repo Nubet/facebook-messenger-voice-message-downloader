@@ -65,8 +65,8 @@ export function LanguageManager({controls}: {controls: ModelControls}) {
           </>
         )}
       </section>
-      {task.status === 'downloading' && <section className="download_status" role="status" aria-live="polite">
-        <h2>Downloading required files</h2>
+      {task.status === 'downloading' && <section className="download_status" aria-label="Download progress">
+        <h2 role="status">Downloading required files</h2>
         <p>File {task.fileIndex} of {task.fileCount} · {Math.floor(task.received / task.total * 100)}%</p>
         <progress aria-label="Required files download" max={task.total} value={task.received} />
         <p>{formatBytes(task.received)} of {formatBytes(task.total)}. Keep this tab open until the download finishes.</p>

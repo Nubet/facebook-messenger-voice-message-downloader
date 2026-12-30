@@ -5,14 +5,21 @@ export const MAX_TRANSCRIPTION_SECONDS = 600
 /** Reads audio into memory without creating a user download. */
 export async function readAudio(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   diagnosticInfo('audio.fetch.started', {url})
-  const response = await fetch(url, {credentials: 'include', signal})
+  let response: Response
+  try {
+    response = await fetch(url, {credentials: 'include', signal})
+  } catch (error) {
+    diagnosticError('audio.fetch.failed', error, {url})
+    if (signal?.aborted) throw error
+    throw new Error('Could not read the voice message. Check your connection, then try again.')
+  }
   diagnosticInfo('audio.fetch.headers', {
     url,
     status: response.status,
     mimeType: response.headers.get('content-type'),
     bytes: response.headers.get('content-length'),
   })
-  if (!response.ok) throw new Error(`Audio request failed: ${response.status}`)
+  if (!response.ok) throw new Error('The audio could not be loaded. Play the voice message briefly, then try again.')
   const reader = response.body?.getReader()
   if (!reader) throw new Error('Audio response is empty.')
   const chunks: Uint8Array<ArrayBuffer>[] = []
@@ -48,7 +55,7 @@ export async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
     return audio
   } catch (error) {
     diagnosticError('audio.decode.failed', error)
-    throw error
+    throw new Error('This audio format could not be read. Play the voice message briefly, then try again.')
   }
 }
 

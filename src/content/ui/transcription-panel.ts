@@ -1,7 +1,9 @@
-import {AUDIO_LANGUAGES, MODELS, formatBytes, languageName, modelsForLanguage} from '../../domain/models/catalog'
+import {AUDIO_LANGUAGES, formatBytes, languageName, modelsForLanguage} from '../../domain/models/catalog'
 import {INITIAL_RUNTIME, type RuntimeSnapshot} from '../../messaging/transcription-messages'
 import {injectDownloadButton} from './download-button'
 import type {Transcript} from '../../domain/transcription/transcription'
+import {VOICE_ACTION_STYLES} from './voice-action-styles'
+import {userErrorMessage} from '../../ui/user-error-message'
 
 export type VoiceActions = {
   start(language: string, reuse: boolean): Promise<Transcript | void>
@@ -18,31 +20,11 @@ export function injectVoiceActions(
   host.style.cssText = 'display:block;max-width:440px;min-width:0'
   const shadow = host.attachShadow({mode: 'closed'})
   const style = document.createElement('style')
-  style.textContent = `
-    :host{font:15px/1.6 system-ui,sans-serif;color:#172033;text-align:left}*{box-sizing:border-box}
-    .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-    button,select{font:inherit;color:inherit}button{border:1px solid #cbd2df;border-radius:8px;background:#fff;padding:9px 16px;min-height:44px;cursor:pointer}
-    button:hover{background:#f1f5f9}button:disabled{opacity:.6;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid #7257c7;outline-offset:2px}
-    .transcribe{border-radius:999px;margin-top:6px;font-size:12px;font-weight:600;min-height:28px;padding:3px 10px}
-    dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(520px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 48px);border:1px solid #dce1ea;border-radius:16px;background:#fff;color:#172033;font:15px/1.6 system-ui,sans-serif;text-align:left;direction:ltr;box-shadow:0 20px 70px #0004;overflow:auto}
-    dialog::backdrop{background:#10182880}
-    section{padding:28px;overflow-wrap:anywhere}
-    .title{display:block;margin:0 0 18px;font-size:20px;line-height:1.3;font-weight:700}
-    .status{margin:0 0 20px;font-size:17px;font-weight:600;line-height:1.5}
-    .status:empty{display:none}
-    p{margin:16px 0;color:#475467}label{display:block;color:#344054;font-size:14px;font-weight:600}
-    select{display:block;width:100%;min-height:44px;margin:6px 0 20px;border:1px solid #b8c2d1;border-radius:8px;padding:9px 12px;background:#fff;font-size:15px;font-weight:400}
-    .text{white-space:pre-wrap;color:#172033;font-size:16px;line-height:1.75;max-height:45dvh;overflow:auto;user-select:text;padding:16px;background:#f5f7fa;border-radius:10px}
-    .error{color:#912018;background:#fef3f2;border:1px solid #fecdca;border-radius:8px;padding:14px 16px;font-size:15px}
-    .primary{background:#7257c7;border-color:#7257c7;color:#fff;font-weight:600}.primary:hover{background:#6145b2}
-    section>.actions{margin-top:24px;padding-top:20px;border-top:1px solid #e4e7ec}
-    progress{display:block;width:100%;height:10px;margin:16px 0;accent-color:#7257c7}
-    small{display:block;font-size:13px;line-height:1.6;color:#667085;margin:18px 0 0}
-    @media(max-width:400px){section{padding:20px}section>.actions>button{flex:1 1 auto}}
-  `
+  style.textContent = VOICE_ACTION_STYLES
   const row = document.createElement('div')
   row.className = 'actions'
   const downloadTarget = document.createElement('div')
+  downloadTarget.style.display = 'contents'
   row.append(downloadTarget)
   const cleanDownload = injectDownloadButton(downloadTarget, onDownload)
   const transcribe = document.createElement('button')
@@ -96,11 +78,18 @@ export function injectVoiceActions(
   let editingLanguage = false
   let previousResult: Transcript | null = null
   let renderKey = ''
+  function updateActionLabel() {
+    const label = state.transcription.status === 'done' ? 'View transcript'
+      : state.modelTask.status === 'downloading' ? 'Downloading…'
+      : starting || state.transcription.status === 'working' ? 'Transcribing…' : 'Transcribe'
+    transcribe.textContent = label
+    transcribe.setAttribute('aria-label', label === 'View transcript' ? 'View voice message transcript' : `${label} voice message`)
+  }
   function button(label: string, handler: () => void | Promise<void>, disabled = false) {
     const element = document.createElement('button')
     element.type = 'button'
     element.textContent = label
-    if (['Download and transcribe', 'Download and detect language', 'Transcribe again', 'Retry', 'Copy', 'Transcribe'].includes(label))
+    if (['Download and transcribe', 'Download and detect language', 'Transcribe again', 'Retry download', 'Retry', 'Copy', 'Transcribe'].includes(label))
       element.className = 'primary'
     element.disabled = disabled
     element.onclick = () => {
@@ -116,7 +105,7 @@ export function injectVoiceActions(
   }
   function fail(error: unknown) {
     if (disposed) return
-    localError = error instanceof Error ? error.message : 'Transcription failed.'
+    localError = userErrorMessage(error, 'Transcription failed. Try again.')
     render()
   }
   async function start(reuse = false) {
@@ -128,7 +117,10 @@ export function injectVoiceActions(
     starting = true
     state = {...state, transcription: {status: 'working', label: 'Preparing audio…'}}
     render()
-    if (!dialog.open) dialog.showModal()
+    if (!dialog.open) {
+      dialog.showModal()
+      panel.querySelector<HTMLElement>('h2')?.focus()
+    }
     prepared = true
     try {
       const cached = await actions.start(language, reuse)
@@ -181,6 +173,7 @@ export function injectVoiceActions(
     }
   }
   function render() {
+    updateActionLabel()
     if (disposed || panel.hidden) return
     const current = starting
       ? {status: 'working' as const, label: 'Preparing audio…', progress: undefined}
@@ -200,19 +193,24 @@ export function injectVoiceActions(
     renderKey = key
     const focus = shadow.activeElement?.getAttribute('data-focus')
     panel.replaceChildren()
+    const header = document.createElement('header')
+    header.className = 'dialog_header'
+    const body = document.createElement('div')
+    body.className = 'dialog_body'
     const title = document.createElement('h2')
     title.id = 'transcription-title'
+    title.tabIndex = -1
     title.className = 'title'
     title.textContent = 'Transcription'
-    panel.append(title)
+    header.append(title)
     const status = document.createElement('div')
     status.className = 'status'
     status.setAttribute('role', 'status')
     status.setAttribute('aria-live', 'polite')
-    panel.append(status)
+    body.append(status)
     const busy = current.status === 'working' || task.status === 'downloading'
     const controls = document.createElement('div')
-    controls.className = 'actions'
+    controls.className = 'dialog_actions'
     const showLanguage = !busy && (current.status !== 'done' || editingLanguage)
     if (showLanguage) {
       const label = document.createElement('label')
@@ -232,27 +230,27 @@ export function injectVoiceActions(
         render()
       }
       label.append(select)
-      panel.append(label)
+      body.append(label)
     }
     if (task.status === 'downloading') {
       status.textContent = 'Downloading required files…'
       const description = text('')
       description.dataset.download = ''
-      panel.append(description)
+      body.append(description)
       const progress = document.createElement('progress')
       progress.setAttribute('aria-label', 'Required files download')
-      panel.append(progress)
+      body.append(progress)
       controls.append(button('Cancel download', () => actions.command({type: 'cancel-install'})))
-    } else if (localError) {
+    } else if (localError && current.status !== 'done') {
       const error = text(localError, 'error')
       error.setAttribute('role', 'alert')
-      panel.append(error)
+      body.append(error)
       controls.append(button('Retry', start))
     } else if (current.status === 'working') {
       status.textContent = current.label
       const progress = document.createElement('progress')
       progress.setAttribute('aria-label', current.label)
-      panel.append(progress)
+      body.append(progress)
       controls.append(button('Cancel transcription', cancel))
     } else if (current.status === 'model-required') {
       const missing = modelsForLanguage(language).filter(
@@ -260,12 +258,15 @@ export function injectVoiceActions(
       )
       status.textContent = 'Set up transcription'
       if (missing.length) {
-        panel.append(text(`Download ${formatBytes(missing.reduce((size, model) => size + model.bytes, 0))} once. The files stay on this device until you remove them.`))
+        body.append(text(`Download ${formatBytes(missing.reduce((size, model) => size + model.bytes, 0))} once. The files stay on this device until you remove them.`))
         if (language === 'auto')
-          panel.append(text('This download identifies the language. You may then need its language files. Choose a language above to download its required files together.'))
+          body.append(text('This download identifies the language. You may then need its language files. Choose a language above to download its required files together.'))
       }
       controls.append(button(
-        missing.length ? (language === 'auto' ? 'Download and detect language' : 'Download and transcribe') : 'Transcribe',
+        missing.length
+          ? task.status === 'error' ? 'Retry download'
+            : language === 'auto' ? 'Download and detect language' : 'Download and transcribe'
+          : 'Transcribe',
         () => missing.length
           ? actions.command({type: 'install', ids: missing.map((model) => model.id), resume: true, language})
           : actions.command({type: 'run', language})
@@ -275,7 +276,7 @@ export function injectVoiceActions(
       controls.append(button('Transcribe', () => actions.command({type: 'run', language}), language === 'auto'))
     } else if (current.status === 'done') {
       status.textContent = languageName(current.result.language)
-      panel.append(text(current.result.text || 'No speech detected.', 'text'))
+      body.append(text(current.result.text || 'No speech detected.', 'text'))
       if (current.result.text) {
         const copy = button('Copy', async () => {
           try {
@@ -300,7 +301,7 @@ export function injectVoiceActions(
     } else if (current.status === 'error') {
       const error = text(current.message, 'error')
       error.setAttribute('role', 'alert')
-      panel.append(error)
+      body.append(error)
       controls.append(button('Retry', start))
     } else {
       status.textContent = 'Ready to transcribe.'
@@ -309,23 +310,34 @@ export function injectVoiceActions(
     if (task.status === 'error') {
       const error = text(task.message, 'error')
       error.setAttribute('role', 'alert')
-      panel.append(error)
+      body.append(error)
+    }
+    if (localError && current.status === 'done') {
+      const error = text(localError, 'error')
+      error.setAttribute('role', 'alert')
+      body.append(error)
     }
     if (previousResult && current.status !== 'done') {
       const details = document.createElement('details')
       const summary = document.createElement('summary')
       summary.textContent = 'Previous transcript'
       details.append(summary, text(previousResult.text, 'text'))
-      panel.append(details)
+      body.append(details)
     }
-    controls.append(button('Exit', close))
-    panel.append(controls)
+    const exit = button('Exit', close)
+    exit.className = 'exit'
+    controls.append(exit)
+    panel.append(header, body, controls)
     updateProgress()
     panel.querySelectorAll('button').forEach((element) =>
       element.setAttribute('data-focus', element.textContent ?? '')
     )
-    if (focus) Array.from(panel.querySelectorAll<HTMLElement>('[data-focus]'))
-      .find((element) => element.getAttribute('data-focus') === focus)?.focus()
+    if (focus) {
+      const next = Array.from(panel.querySelectorAll<HTMLElement>('[data-focus]'))
+        .find((element) => element.getAttribute('data-focus') === focus)
+      const target = next ?? title
+      target.focus()
+    }
   }
   transcribe.onclick = () => {
     if (!panel.hidden) {
@@ -336,6 +348,7 @@ export function injectVoiceActions(
       panel.hidden = false
       render()
       dialog.showModal()
+      panel.querySelector<HTMLElement>('h2')?.focus()
     } else void start(true)
   }
   return {
@@ -345,9 +358,6 @@ export function injectVoiceActions(
       if (snapshot.transcription.status === 'model-required' && snapshot.transcription.language !== 'auto'
         && (previous.status !== 'model-required' || previous.language !== snapshot.transcription.language))
         language = snapshot.transcription.language
-      transcribe.textContent = snapshot.transcription.status === 'done'
-        ? 'View transcript'
-        : snapshot.transcription.status === 'working' ? 'Transcribing…' : 'Transcribe'
       render()
     },
     setLanguage(value: string) {
@@ -358,6 +368,11 @@ export function injectVoiceActions(
       panel.hidden = true
       dialog.close()
       prepared = false
+      starting = false
+      if (state.transcription.status !== 'done') {
+        state = {...state, transcription: {status: 'idle'}}
+      }
+      updateActionLabel()
     },
     dispose() {
       attempt++
