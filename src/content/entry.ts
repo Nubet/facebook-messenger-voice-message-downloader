@@ -35,8 +35,9 @@ export default function initial() {
       mediaElements: player.root.querySelectorAll('audio,video').length,
     })
 
+    let tornDown = false
     const registration = resolvePlayerSource(player.root).then((sourceUrl) => {
-      if (!player.root.isConnected) return
+      if (tornDown || !player.root.isConnected) return
       diagnosticInfo('player.source.resolved', {playerId, resolved: Boolean(sourceUrl)})
       return browserMessaging.sendPlayerRegistration({
         playerId,
@@ -81,6 +82,7 @@ export default function initial() {
       return pendingDownload
     })
     return () => {
+      tornDown = true
       diagnosticInfo('player.removed', {playerId, durationMs: player.durationMs})
       detach()
       const remove = () => browserMessaging.sendPlayerRemoval(playerId, context)
@@ -99,8 +101,8 @@ export default function initial() {
 
   const pipeline: ContentPipeline = {
     start: () => {
-      scanner.start()
       blobAudioSource.start()
+      scanner.start()
       unsubscribeNetworkCandidates = browserMessaging.subscribeToAudioCandidates((candidate) => {
         if (candidate.source !== 'network' || candidate.durationMs > 0) return
 
