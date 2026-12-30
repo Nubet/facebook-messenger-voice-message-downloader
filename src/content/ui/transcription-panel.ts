@@ -2,6 +2,7 @@ import {AUDIO_LANGUAGES, formatBytes, languageName, modelsForLanguage} from '../
 import {INITIAL_RUNTIME, type RuntimeSnapshot} from '../../messaging/transcription-messages'
 import {injectDownloadButton} from './download-button'
 import type {Transcript} from '../../domain/transcription/transcription'
+import {voiceActionContainer} from '../dom/voice-action-anchor'
 import {VOICE_ACTION_STYLES} from './voice-action-styles'
 import {userErrorMessage} from '../../ui/user-error-message'
 
@@ -17,7 +18,7 @@ export function injectVoiceActions(
   actions: VoiceActions
 ) {
   const host = document.createElement('div')
-  host.style.cssText = 'display:block;max-width:440px;min-width:0'
+  host.style.cssText = 'display:block;width:max-content;max-width:100%;min-width:0;flex:0 0 auto;align-self:flex-start;cursor:default'
   const shadow = host.attachShadow({mode: 'closed'})
   const style = document.createElement('style')
   style.textContent = VOICE_ACTION_STYLES
@@ -67,7 +68,12 @@ export function injectVoiceActions(
     if (dismiss) close()
   })
   shadow.append(style, row, dialog)
-  target.append(host)
+  const container = voiceActionContainer(target)
+  if (container) container.append(host)
+  else target.after(host)
+  // Extension interactions must not bubble into Messenger's playback handlers.
+  host.addEventListener('click', (event) => event.stopPropagation())
+  host.addEventListener('pointerdown', (event) => event.stopPropagation())
   let language = 'auto',
     state = INITIAL_RUNTIME,
     prepared = false,
