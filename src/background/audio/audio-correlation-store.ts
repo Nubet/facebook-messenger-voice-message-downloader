@@ -21,6 +21,7 @@ export type CorrelationMatch = {
 }
 
 export type AudioCorrelationStoreOptions = {
+  onDiagnostic?: (event: string, details: Record<string, unknown>) => void
   now?: () => number
   persistence?: StorePersistence
   ttlMs?: number
@@ -29,6 +30,7 @@ export type AudioCorrelationStoreOptions = {
 }
 
 export class AudioCorrelationStore {
+  private readonly log: NonNullable<AudioCorrelationStoreOptions['onDiagnostic']>
   private readonly players = new Map<string, PlayerRecord>()
   private readonly audio = new Map<string, AudioRecord>()
   private readonly readyCandidates = new Map<
@@ -44,6 +46,7 @@ export class AudioCorrelationStore {
   private saveQueue = Promise.resolve()
 
   constructor(options: AudioCorrelationStoreOptions = {}) {
+    this.log = options.onDiagnostic ?? (() => {})
     this.now = options.now ?? Date.now
     this.persistence = options.persistence ?? emptyPersistence
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
@@ -61,6 +64,17 @@ export class AudioCorrelationStore {
     this.cleanup()
 
     const playerKey = this.getPlayerKey(playerId, context)
+    this.log('correlation.player', {
+      playerId,
+      durationMs,
+      context,
+      waitingAudio: [...this.audio.values()]
+        .slice(0, 12)
+        .map((record) => ({
+          durationMs: record.candidate.durationMs,
+          context: record.candidate.context,
+        })),
+    })
     this.players.delete(playerKey)
 
     const match = this.findAudioMatch(durationMs, context)
@@ -71,6 +85,11 @@ export class AudioCorrelationStore {
         createdAt: this.now(),
       })
       await this.persist()
+      this.log('correlation.matched', {
+        playerId,
+        direction: 'player-to-audio',
+        candidate: match.record.candidate,
+      })
       return {playerId, candidate: match.record.candidate}
     }
 
@@ -89,7 +108,14 @@ export class AudioCorrelationStore {
     await this.readyPromise
     this.cleanup()
 
-    if (candidate.durationMs <= 0) return null
+    if (candidate.durationMs <= 0) {
+      this.log('correlation.audio.rejected', {reason: 'missing-duration', candidate})
+      return null
+    }
+    this.log('correlation.audio', {
+      candidate,
+      waitingPlayers: [...this.players.values()].slice(0, 12),
+    })
 
     const match = this.findPlayerMatch(candidate)
     if (match) {
@@ -99,6 +125,11 @@ export class AudioCorrelationStore {
         createdAt: this.now(),
       })
       await this.persist()
+      this.log('correlation.matched', {
+        playerId: match.record.playerId,
+        direction: 'audio-to-player',
+        candidate,
+      })
       return {playerId: match.record.playerId, candidate}
     }
 
@@ -115,34 +146,64 @@ export class AudioCorrelationStore {
 
     const key = this.getPlayerKey(playerId, context)
     const readyCandidate = this.readyCandidates.get(key)
-    if (!readyCandidate) return null
+    if (!readyCandidate) {
+      this.log('correlation.resolve.rejected', {
+        playerId,
+        context,
+        reason: 'no-matched-candidate',
+        players: this.players.size,
+        audio: this.audio.size,
+        ready: this.readyCandidates.size,
+      })
+      return null
+    }
 
     if (requireUnique) {
       const duration = readyCandidate.candidate.durationMs
       const overlaps = (durationMs: number) =>
         Math.abs(durationMs - duration) <= this.durationToleranceMs
       for (const [otherKey, record] of this.players) {
-        if (otherKey !== key && sameContext(record.context, context) && overlaps(record.durationMs))
+        if (
+          otherKey !== key &&
+          sameContext(record.context, context) &&
+          overlaps(record.durationMs)
+        ) {
+          this.log('correlation.resolve.rejected', {playerId, reason: 'ambiguous-player', otherKey})
           return null
+        }
       }
       for (const [otherKey, record] of this.readyCandidates) {
         if (
           otherKey !== key &&
           sameContext(record.candidate.context, context) &&
           overlaps(record.candidate.durationMs)
-        )
+        ) {
+          this.log('correlation.resolve.rejected', {playerId, reason: 'ambiguous-match', otherKey})
           return null
+        }
       }
       for (const record of this.audio.values()) {
         if (
           record.candidate.url !== readyCandidate.candidate.url &&
           sameContext(record.candidate.context, context) &&
           overlaps(record.candidate.durationMs)
-        )
+        ) {
+          this.log('correlation.resolve.rejected', {
+            playerId,
+            reason: 'ambiguous-audio',
+            candidate: record.candidate,
+          })
           return null
+        }
       }
     }
 
+    this.log('correlation.resolve.ready', {
+      playerId,
+      context,
+      ageMs: this.now() - readyCandidate.createdAt,
+      candidate: readyCandidate.candidate,
+    })
     return readyCandidate.candidate
   }
 
@@ -216,15 +277,24 @@ export class AudioCorrelationStore {
     const expiresAt = this.now() - this.ttlMs
 
     for (const [key, record] of this.players) {
-      if (record.createdAt < expiresAt) this.players.delete(key)
+      if (record.createdAt < expiresAt) {
+        this.log('correlation.expired', {kind: 'player', playerId: record.playerId})
+        this.players.delete(key)
+      }
     }
 
     for (const [key, record] of this.audio) {
-      if (record.createdAt < expiresAt) this.audio.delete(key)
+      if (record.createdAt < expiresAt) {
+        this.log('correlation.expired', {kind: 'audio', url: record.candidate.url})
+        this.audio.delete(key)
+      }
     }
 
     for (const [key, record] of this.readyCandidates) {
-      if (record.createdAt < expiresAt) this.readyCandidates.delete(key)
+      if (record.createdAt < expiresAt) {
+        this.log('correlation.expired', {kind: 'match', key})
+        this.readyCandidates.delete(key)
+      }
     }
 
     this.enforceLimit()

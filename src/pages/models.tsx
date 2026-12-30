@@ -2,7 +2,9 @@ import {createRoot} from 'react-dom/client'
 import {RuntimeController} from '../transcription-runtime/runtime-controller'
 import {TranscriptionSettings} from '../ui/ModelSettings'
 import '../popup/styles.css'
+import {initializeDiagnostics} from '../shared/diagnostics'
 
+initializeDiagnostics('model-manager')
 const controller = new RuntimeController()
 createRoot(document.getElementById('root')!).render(
   <main className="model_manager">

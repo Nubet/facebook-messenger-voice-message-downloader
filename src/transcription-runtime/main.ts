@@ -1,5 +1,8 @@
 import {RuntimeController} from './runtime-controller'
 import {isRuntimeCommand} from '../messaging/transcription-messages'
+import {initializeDiagnostics, diagnosticInfo} from '../shared/diagnostics'
+
+initializeDiagnostics('transcription-runtime')
 
 const allowedParents = ['https://www.facebook.com', 'https://www.messenger.com']
 const authorization = new Promise<string>((resolve, reject) => {
@@ -17,6 +20,7 @@ async function connect(event: MessageEvent<unknown>) {
     return
   const token = await authorization.catch(() => null)
   if (!token || event.data !== token) return
+  diagnosticInfo('runtime.authorized')
   window.removeEventListener('message', connect)
   const port = event.ports[0]
   controller.subscribe((snapshot) => port.postMessage({kind: 'snapshot', snapshot}))

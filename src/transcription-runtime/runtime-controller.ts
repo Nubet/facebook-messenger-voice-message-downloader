@@ -3,6 +3,7 @@ import {ModelManager} from '../application/models/model-manager'
 import {IndexedDbModelRepository} from '../infrastructure/models/indexeddb-model-repository'
 import {TinyAsrEngine} from '../infrastructure/tinyasr/tinyasr-engine'
 import {BrowserModelLock} from '../infrastructure/browser/browser-model-lock'
+import {diagnosticInfo, diagnosticError, adoptDiagnosticTrace} from '../shared/diagnostics'
 import {prepareTranscriptionAudio, readAudio} from '../infrastructure/audio/audio-reader'
 import {
   INITIAL_RUNTIME,
@@ -52,6 +53,13 @@ export class RuntimeController {
   private update(patch: Partial<RuntimeSnapshot>) {
     if (this.disposed) return
     this.snapshot = {...this.snapshot, ...patch}
+    if (patch.transcription)
+      diagnosticInfo('transcription.state', {
+        status: patch.transcription.status,
+        label: patch.transcription.status === 'working' ? patch.transcription.label : undefined,
+        error: patch.transcription.status === 'error' ? patch.transcription.message : undefined,
+      })
+    if (patch.modelTask) diagnosticInfo('models.state', {task: patch.modelTask})
     this.listeners.forEach((listener) => listener(this.snapshot))
     if (patch.transcription && this.idleTimer) {
       clearTimeout(this.idleTimer)
@@ -87,6 +95,12 @@ export class RuntimeController {
         await this.refreshModels(false)
         return
       case 'prepare': {
+        adoptDiagnosticTrace('runtime', command.trace)
+        diagnosticInfo('runtime.prepare', {
+          language: command.language,
+          source: typeof command.audio === 'string' ? 'network' : 'buffer',
+          bytes: typeof command.audio === 'string' ? undefined : command.audio.byteLength,
+        })
         this.preparing?.abort()
         this.service.release()
         const generation = ++this.generation
@@ -105,6 +119,7 @@ export class RuntimeController {
             this.service.setAudio(pcm)
             await this.service.run(command.language)
           } catch (error) {
+            diagnosticError('runtime.prepare.failed', error, {aborted: abort.signal.aborted})
             if (!abort.signal.aborted)
               this.update({
                 transcription: {

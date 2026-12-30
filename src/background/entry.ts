@@ -7,10 +7,14 @@ import {browserDownloads} from '../infrastructure/browser/browser-downloads'
 import {isAllowedDownloadUrl, getDownloadFilename} from '../domain/download/download-policy'
 import {AudioCorrelationStore} from './audio/audio-correlation-store'
 import type {ExecutionContext} from '../domain/audio/execution-context'
-import {diagnosticError, diagnosticInfo, setDiagnosticsEnabled} from '../shared/diagnostics'
+import {diagnosticError, diagnosticInfo, adoptDiagnosticTrace} from '../shared/diagnostics'
+import {registerDiagnosticRecorder} from './diagnostic-recorder'
+
+registerDiagnosticRecorder()
 
 const correlationStore = new AudioCorrelationStore({
   persistence: browserCorrelationStorage,
+  onDiagnostic: diagnosticInfo,
 })
 registerTranscriptionHosts()
 
@@ -41,6 +45,13 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     frameId: sender.frameId ?? 0,
     documentId: sender.documentId,
   }
+  adoptDiagnosticTrace(
+    message.playerId,
+    'trace' in message
+      ? (message.trace as import('../shared/diagnostics').DiagnosticTrace)
+      : undefined
+  )
+  diagnosticInfo('audio.resolve.background', {playerId: message.playerId, context})
   void correlationStore
     .getCandidate(message.playerId, context, true)
     .then((candidate) => {
@@ -55,13 +66,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
 })
 
 void browserStorage.getSettings().then((settings) => {
-  setDiagnosticsEnabled(settings.diagnostics)
   if (settings.enabled) networkAudioSource.start()
 })
 
 browserStorage.subscribeToSettings((settings) => {
-  setDiagnosticsEnabled(settings.diagnostics)
-
   if (settings.enabled) {
     networkAudioSource.start()
     return
@@ -71,10 +79,14 @@ browserStorage.subscribeToSettings((settings) => {
 })
 
 browserMessaging.subscribeToAudioCandidates((candidate, sender) => {
-  void correlationStore.registerAudio(withSenderContext(candidate, sender))
+  diagnosticInfo('audio.candidate.received', {candidate: withSenderContext(candidate, sender)})
+  void correlationStore
+    .registerAudio(withSenderContext(candidate, sender))
+    .catch((error) => diagnosticError('correlation.register-audio.failed', error))
 })
 
 browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => {
+  adoptDiagnosticTrace(registration.playerId, registration.trace)
   await correlationStore.registerPlayer(
     registration.playerId,
     registration.durationMs,
@@ -83,6 +95,7 @@ browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => 
 })
 
 browserMessaging.subscribeToDownloadRequests((request, sender) => {
+  adoptDiagnosticTrace(request.playerId, request.trace)
   return handleDownloadRequest(
     request.playerId,
     request.downloadFormat,

@@ -8,6 +8,8 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -28,6 +30,8 @@
     "build:chrome": "extension build --browser chrome",
     "build:firefox": "extension build --browser firefox",
     "build:edge": "extension build --browser edge",
+    "build:diagnostics:chrome": "node tooling/build-diagnostics.mjs chrome",
+    "build:diagnostics:firefox": "node tooling/build-diagnostics.mjs firefox",
     "test": "vitest run"
   },
   "packageManager": "npm@11.13.0"

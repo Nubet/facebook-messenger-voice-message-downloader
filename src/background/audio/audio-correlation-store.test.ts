@@ -17,6 +17,47 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
+  it('explains expired matches instead of reporting only a generic missing source', async () => {
+    let now = 1000
+    const events: Array<{name: string; details: Record<string, unknown>}> = []
+    const store = new AudioCorrelationStore({
+      now: () => now,
+      ttlMs: 100,
+      onDiagnostic: (name, details) => events.push({name, details}),
+    })
+    await store.registerPlayer('voice', 4000, context)
+    await store.registerAudio(createCandidate())
+    now += 101
+    expect(await store.getCandidate('voice', context)).toBeNull()
+    expect(events).toContainEqual({
+      name: 'correlation.expired',
+      details: expect.objectContaining({kind: 'match'}),
+    })
+    expect(events).toContainEqual({
+      name: 'correlation.resolve.rejected',
+      details: expect.objectContaining({playerId: 'voice', reason: 'no-matched-candidate'}),
+    })
+  })
+  it('records differing document contexts when duration alone cannot match audio', async () => {
+    const events: Array<{name: string; details: Record<string, unknown>}> = []
+    const store = new AudioCorrelationStore({
+      onDiagnostic: (name, details) => events.push({name, details}),
+    })
+    await store.registerPlayer('voice', 4000, context)
+    await store.registerAudio(
+      createCandidate({context: {...context, documentId: 'another-document'}})
+    )
+    expect(await store.getCandidate('voice', context, true)).toBeNull()
+    expect(events).toContainEqual({
+      name: 'correlation.audio',
+      details: expect.objectContaining({
+        candidate: expect.objectContaining({
+          context: expect.objectContaining({documentId: 'another-document'}),
+        }),
+        waitingPlayers: [expect.objectContaining({context})],
+      }),
+    })
+  })
   it('rejects ambiguous duration matches for transcription', async () => {
     const store = new AudioCorrelationStore()
     await store.registerPlayer('first', 4000, context)

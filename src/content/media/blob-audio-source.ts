@@ -1,5 +1,6 @@
 import type {AudioCandidate} from '../../domain/audio/audio-candidate'
 import {isRecord} from '../../shared/is-record'
+import {diagnosticInfo} from '../../shared/diagnostics'
 
 type BlobDetectedMessage = {
   source: 'VOICE_MESSAGE_DOWNLOADER'
@@ -22,6 +23,7 @@ export class BlobAudioSource {
     if (this.listening) return
 
     this.listening = true
+    diagnosticInfo('blob-source.started')
     this.postCaptureState(true)
     window.addEventListener('message', this.handleMessage)
   }
@@ -48,9 +50,43 @@ export class BlobAudioSource {
   }
 
   private handleMessage = (event: MessageEvent<unknown>) => {
+    if (
+      event.source === window &&
+      isRecord(event.data) &&
+      event.data.source === 'VOICE_MESSAGE_DOWNLOADER'
+    ) {
+      if (
+        event.data.type === 'audio.interceptor-diagnostic' &&
+        typeof event.data.event === 'string'
+      ) {
+        const details = isRecord(event.data.details) ? event.data.details : {}
+        diagnosticInfo('page.interceptor', {
+          step: event.data.event.slice(0, 80),
+          mimeType: details.mimeType,
+          bytes: details.bytes,
+          enabled: details.enabled,
+          captureEnabled: details.captureEnabled,
+          durationMs: details.durationMs,
+          code: details.code,
+        })
+        return
+      }
+      if (event.data.type === 'audio.blob-detected' && !isBlobDetectedMessage(event.data))
+        diagnosticInfo('blob-source.rejected', {
+          reason: 'invalid-message',
+          hasBuffer: event.data.blobData !== undefined,
+          durationMs: event.data.durationMs,
+        })
+    }
     if (event.source !== window || !isBlobDetectedMessage(event.data)) return
 
     const message = event.data
+    diagnosticInfo('blob-source.received', {
+      url: message.blobUrl,
+      bytes: message.blobData?.byteLength,
+      mimeType: message.blobType,
+      durationMs: message.durationMs,
+    })
     const url = message.blobData
       ? URL.createObjectURL(new Blob([message.blobData], {type: message.blobType}))
       : message.blobUrl

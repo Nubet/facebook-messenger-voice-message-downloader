@@ -1,7 +1,4 @@
-import {
-  isExecutionContext,
-  type ExecutionContext,
-} from '../domain/audio/execution-context'
+import {isExecutionContext, type ExecutionContext} from '../domain/audio/execution-context'
 import {isRecord} from '../shared/is-record'
 import type {DownloadFormat} from '../domain/settings/extension-settings'
 
@@ -11,6 +8,7 @@ export type DownloadResult = {
 }
 
 export type DownloadRequestedMessage = {
+  trace?: DiagnosticTrace
   type: 'download.requested'
   playerId: string
   context: ExecutionContext
@@ -29,9 +27,7 @@ export type ConvertedDownloadMessage = {
   filename: string
 }
 
-export function isDownloadRequestedMessage(
-  value: unknown
-): value is DownloadRequestedMessage {
+export function isDownloadRequestedMessage(value: unknown): value is DownloadRequestedMessage {
   if (!isRecord(value)) return false
 
   return (
@@ -42,9 +38,7 @@ export function isDownloadRequestedMessage(
   )
 }
 
-export function isBlobDownloadMessage(
-  value: unknown
-): value is BlobDownloadMessage {
+export function isBlobDownloadMessage(value: unknown): value is BlobDownloadMessage {
   if (!isRecord(value)) return false
 
   return (
@@ -54,9 +48,7 @@ export function isBlobDownloadMessage(
   )
 }
 
-export function isConvertedDownloadMessage(
-  value: unknown
-): value is ConvertedDownloadMessage {
+export function isConvertedDownloadMessage(value: unknown): value is ConvertedDownloadMessage {
   if (!isRecord(value)) return false
 
   return (
@@ -65,3 +57,4 @@ export function isConvertedDownloadMessage(
     typeof value.filename === 'string'
   )
 }
+import type {DiagnosticTrace} from '../shared/diagnostics'

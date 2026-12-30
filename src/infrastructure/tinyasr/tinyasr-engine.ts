@@ -7,7 +7,15 @@ import type {
 /** A worker per operation makes cancellation immediate and releases all WASM memory. */
 export class TinyAsrEngine implements TranscriptionEngine {
   detect(audio: Float32Array, model: ArrayBuffer, signal: AbortSignal) {
-    return this.execute<Detection>({kind: 'detect', audio: audio.slice(), model}, signal)
+    return this.execute<Detection>({kind: 'detect', audio: audio.slice(), model}, signal).then(
+      (result) => {
+        diagnosticInfo('engine.language-detected', {
+          language: result?.language,
+          confidence: result?.confidence,
+        })
+        return result
+      }
+    )
   }
   transcribe(
     audio: Float32Array,
@@ -34,6 +42,13 @@ export class TinyAsrEngine implements TranscriptionEngine {
     signal: AbortSignal,
     progress?: (value: number) => void
   ): Promise<T> {
+    diagnosticInfo('engine.started', {
+      kind: request.kind,
+      sampleCount: request.audio.length,
+      modelBytes: request.model.byteLength,
+      vadBytes: request.vad?.byteLength,
+      language: request.language,
+    })
     signal.throwIfAborted()
     const response = await fetch(chrome.runtime.getURL('vendor/tinyasr/tinyasr.wasm'), {signal})
     if (!response.ok) throw new Error('The local speech engine could not be loaded.')
@@ -56,11 +71,13 @@ export class TinyAsrEngine implements TranscriptionEngine {
       }, 10 * 60_000)
       signal.addEventListener('abort', abort, {once: true})
       worker.onerror = (event) => {
+        diagnosticError('engine.worker.failed', event.message)
         event.preventDefault()
         cleanup()
         reject(new Error('The local speech engine stopped. Please retry.'))
       }
       worker.onmessageerror = () => {
+        diagnosticError('engine.worker.message-failed', 'Cannot decode worker message')
         cleanup()
         reject(new Error('Could not read the transcription result.'))
       }
@@ -71,6 +88,11 @@ export class TinyAsrEngine implements TranscriptionEngine {
           progress?.(event.data.value)
           return
         }
+        diagnosticInfo('engine.completed', {
+          kind: request.kind,
+          resultKind: event.data.kind,
+          error: event.data.kind === 'error' ? event.data.message : undefined,
+        })
         cleanup()
         if (event.data.kind === 'result') resolve(event.data.result)
         else reject(new Error(event.data.message))
@@ -84,3 +106,4 @@ export class TinyAsrEngine implements TranscriptionEngine {
     })
   }
 }
+import {diagnosticInfo, diagnosticError} from '../../shared/diagnostics'

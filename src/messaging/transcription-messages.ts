@@ -1,4 +1,5 @@
 import type {InstalledModel} from '../domain/models/model-repository'
+import type {DiagnosticTrace} from '../shared/diagnostics'
 import type {ModelTask} from '../domain/models/model-task'
 import type {TranscriptionState} from '../domain/transcription/transcription'
 import {isRecord} from '../shared/is-record'
@@ -19,7 +20,7 @@ export const INITIAL_RUNTIME: RuntimeSnapshot = {
 }
 export type RuntimeCommand =
   | {type: 'snapshot'}
-  | {type: 'prepare'; audio: ArrayBuffer | string; language: string}
+  | {type: 'prepare'; audio: ArrayBuffer | string; language: string; trace?: DiagnosticTrace}
   | {type: 'run'; language: string}
   | {type: 'cancel'}
   | {type: 'release'}

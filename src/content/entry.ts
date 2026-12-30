@@ -9,11 +9,18 @@ import {browserMessaging} from '../infrastructure/browser/browser-messaging'
 import {browserStorage} from '../infrastructure/browser/browser-storage'
 import type {ExecutionContext} from '../domain/audio/execution-context'
 import {ContentTranscriptionController} from './transcription-controller'
-import {diagnosticError, diagnosticInfo, setDiagnosticsEnabled} from '../shared/diagnostics'
+import {
+  diagnosticError,
+  diagnosticInfo,
+  initializeDiagnostics,
+  startDiagnosticSpan,
+  adoptDiagnosticTrace,
+} from '../shared/diagnostics'
 
 let playerSequence = 0
 
 export default function initial() {
+  initializeDiagnostics('content')
   const adapter = getPlayerAdapter(location.hostname)
   if (!adapter) return () => {}
 
@@ -21,14 +28,23 @@ export default function initial() {
   const scanner = new PlayerScanner(adapter, (player) => {
     const context: ExecutionContext = {tabId: null, frameId: 0}
     const playerId = `player-${Date.now()}-${playerSequence++}`
-
-    void browserMessaging.sendPlayerRegistration({
+    diagnosticInfo('player.detected', {
       playerId,
       durationMs: player.durationMs,
-      context,
+      mediaElements: player.root.querySelectorAll('audio,video').length,
     })
 
+    void browserMessaging
+      .sendPlayerRegistration({
+        playerId,
+        durationMs: player.durationMs,
+        context,
+      })
+      .catch((error) => diagnosticError('player.registration.failed', error, {playerId}))
+
     return transcription.attachPlayer(playerId, player, () => {
+      const span = startDiagnosticSpan('download.operation', {playerId}, true)
+      adoptDiagnosticTrace(playerId, span.trace)
       return browserMessaging
         .sendPlayerRegistration({playerId, durationMs: player.durationMs, context})
         .catch((error: unknown) => {
@@ -36,7 +52,6 @@ export default function initial() {
         })
         .then(() => browserStorage.getSettings())
         .then((settings) => {
-          setDiagnosticsEnabled(settings.diagnostics)
           diagnosticInfo('download.button.clicked', {playerId, context})
           diagnosticInfo('download.player-registration.refreshed', {
             playerId,
@@ -51,7 +66,11 @@ export default function initial() {
         })
         .then((result) => {
           diagnosticInfo('download.result', {playerId, result})
-          if (!result.success) throw new Error(result.error ?? 'Download failed.')
+          if (!result.success) {
+            span.fail(result.error)
+            throw new Error(result.error ?? 'Download failed.')
+          }
+          span.end()
         })
     })
   })

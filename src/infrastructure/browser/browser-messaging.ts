@@ -16,7 +16,7 @@ import {
   type DownloadRequestedMessage,
   type DownloadResult,
 } from '../../messaging/download-messages'
-import {diagnosticError, diagnosticInfo} from '../../shared/diagnostics'
+import {diagnosticError, diagnosticInfo, getDiagnosticTrace} from '../../shared/diagnostics'
 
 type AudioCandidateListener = (
   candidate: AudioCandidate,
@@ -53,7 +53,11 @@ export const browserMessaging = {
   sendPlayerRegistration(registration: PlayerRegistration) {
     return new Promise<void>((resolve, reject) => {
       chrome.runtime.sendMessage(
-        {type: 'player.registered', ...registration} satisfies PlayerRegisteredMessage,
+        {
+          type: 'player.registered',
+          ...registration,
+          trace: getDiagnosticTrace(registration.playerId),
+        } satisfies PlayerRegisteredMessage,
         () => {
           const error = chrome.runtime.lastError
           if (error) {
@@ -74,7 +78,13 @@ export const browserMessaging = {
   ): Promise<DownloadResult> {
     return new Promise((resolve) => {
       chrome.runtime.sendMessage(
-        {type: 'download.requested', playerId, context, downloadFormat} satisfies DownloadRequestedMessage,
+        {
+          type: 'download.requested',
+          playerId,
+          context,
+          downloadFormat,
+          trace: getDiagnosticTrace(playerId),
+        } satisfies DownloadRequestedMessage,
         (result?: DownloadResult) => {
           const error = chrome.runtime.lastError
           if (error) {
@@ -102,17 +112,19 @@ export const browserMessaging = {
   },
 
   sendBlobDownloadToTab(tabId: number, url: string, filename: string) {
-    return sendDownloadMessage(
-      tabId,
-      {type: 'download.blob', url, filename} satisfies BlobDownloadMessage
-    )
+    return sendDownloadMessage(tabId, {
+      type: 'download.blob',
+      url,
+      filename,
+    } satisfies BlobDownloadMessage)
   },
 
   sendConvertedDownloadToTab(tabId: number, url: string, filename: string) {
-    return sendDownloadMessage(
-      tabId,
-      {type: 'download.converted', url, filename} satisfies ConvertedDownloadMessage
-    )
+    return sendDownloadMessage(tabId, {
+      type: 'download.converted',
+      url,
+      filename,
+    } satisfies ConvertedDownloadMessage)
   },
 
   subscribeToAudioCandidates(listener: AudioCandidateListener) {
@@ -154,9 +166,11 @@ export const browserMessaging = {
     ) => {
       if (!isDownloadRequestedMessage(message)) return
 
-      void listener(message, sender).then(sendResponse).catch((error: unknown) => {
-        sendResponse({success: false, error: getErrorMessage(error)})
-      })
+      void listener(message, sender)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          sendResponse({success: false, error: getErrorMessage(error)})
+        })
       return true
     }
 
@@ -172,9 +186,11 @@ export const browserMessaging = {
     ) => {
       if (!isBlobDownloadMessage(message)) return
 
-      void listener(message).then(sendResponse).catch((error: unknown) => {
-        sendResponse({success: false, error: getErrorMessage(error)})
-      })
+      void listener(message)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          sendResponse({success: false, error: getErrorMessage(error)})
+        })
       return true
     }
 
@@ -190,9 +206,11 @@ export const browserMessaging = {
     ) => {
       if (!isConvertedDownloadMessage(message)) return
 
-      void listener(message).then(sendResponse).catch((error: unknown) => {
-        sendResponse({success: false, error: getErrorMessage(error)})
-      })
+      void listener(message)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          sendResponse({success: false, error: getErrorMessage(error)})
+        })
       return true
     }
 

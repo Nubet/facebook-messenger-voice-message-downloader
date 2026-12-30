@@ -1,8 +1,6 @@
 import type {AudioCandidate} from '../domain/audio/audio-candidate'
-import {
-  isExecutionContext,
-  type ExecutionContext,
-} from '../domain/audio/execution-context'
+import type {DiagnosticTrace} from '../shared/diagnostics'
+import {isExecutionContext, type ExecutionContext} from '../domain/audio/execution-context'
 import {isRecord} from '../shared/is-record'
 
 export type AudioDetectedMessage = {
@@ -11,23 +9,20 @@ export type AudioDetectedMessage = {
 }
 
 export type PlayerRegisteredMessage = {
+  trace?: DiagnosticTrace
   type: 'player.registered'
   playerId: string
   durationMs: number
   context: ExecutionContext
 }
 
-export function isAudioDetectedMessage(
-  value: unknown
-): value is AudioDetectedMessage {
+export function isAudioDetectedMessage(value: unknown): value is AudioDetectedMessage {
   if (!isRecord(value)) return false
 
   return value.type === 'audio.detected' && isAudioCandidate(value.candidate)
 }
 
-export function isPlayerRegisteredMessage(
-  value: unknown
-): value is PlayerRegisteredMessage {
+export function isPlayerRegisteredMessage(value: unknown): value is PlayerRegisteredMessage {
   if (!isRecord(value)) return false
 
   return (

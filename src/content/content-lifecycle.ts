@@ -1,4 +1,5 @@
 import {browserStorage} from '../infrastructure/browser/browser-storage'
+import {diagnosticInfo, diagnosticError} from '../shared/diagnostics'
 
 export type ContentPipeline = {
   start(): void
@@ -11,6 +12,7 @@ export function startContentLifecycle(pipeline: ContentPipeline) {
   let running = false
 
   const applyEnabledState = (enabled: boolean) => {
+    diagnosticInfo('content.lifecycle', {enabled, running, disposed})
     if (disposed) return
 
     if (enabled) {
@@ -33,7 +35,10 @@ export function startContentLifecycle(pipeline: ContentPipeline) {
   void browserStorage
     .getSettings()
     .then((settings) => applyEnabledState(settings.enabled))
-    .catch(() => applyEnabledState(false))
+    .catch((error) => {
+      diagnosticError('content.settings.failed', error)
+      applyEnabledState(false)
+    })
 
   return () => {
     disposed = true

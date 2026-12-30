@@ -11,3 +11,5 @@
 
 // Polyfill types for browser.* APIs
 /// <reference types="extension/types/polyfill" />
+
+declare const __FVM_DIAGNOSTICS__: boolean

@@ -1,5 +1,6 @@
 import type {AudioCandidate} from '../../domain/audio/audio-candidate'
 import {browserNetwork, type NetworkResponse} from '../../infrastructure/browser/browser-network'
+import {diagnosticInfo} from '../../shared/diagnostics'
 
 const AUDIO_CONTENT_TYPES = new Set([
   'audio/aac',
@@ -29,6 +30,19 @@ export class NetworkAudioSource {
 
     this.unsubscribe = browserNetwork.subscribeToResponses((response) => {
       const candidate = toAudioCandidate(response)
+      diagnosticInfo('network.response', {
+        url: response.url,
+        method: response.method,
+        statusCode: response.statusCode,
+        context: {
+          tabId: response.tabId,
+          frameId: response.frameId,
+          documentId: response.documentId,
+        },
+        ...getHeaders(response.responseHeaders),
+        accepted: !!candidate,
+        duplicate: this.processedUrls.has(response.url),
+      })
       if (!candidate || this.processedUrls.has(candidate.url)) return
 
       this.processedUrls.add(candidate.url)
@@ -53,8 +67,7 @@ function toAudioCandidate(response: NetworkResponse): AudioCandidate | null {
 
   if (
     headers.contentLength > 0 &&
-    (headers.contentLength < MIN_AUDIO_SIZE_BYTES ||
-      headers.contentLength > MAX_AUDIO_SIZE_BYTES)
+    (headers.contentLength < MIN_AUDIO_SIZE_BYTES || headers.contentLength > MAX_AUDIO_SIZE_BYTES)
   ) {
     return null
   }

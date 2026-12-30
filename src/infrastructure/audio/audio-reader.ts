@@ -4,7 +4,14 @@ export const MAX_TRANSCRIPTION_SECONDS = 600
 
 /** Reads audio into memory without creating a user download. */
 export async function readAudio(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  diagnosticInfo('audio.fetch.started', {url})
   const response = await fetch(url, {credentials: 'include', signal})
+  diagnosticInfo('audio.fetch.headers', {
+    url,
+    status: response.status,
+    mimeType: response.headers.get('content-type'),
+    bytes: response.headers.get('content-length'),
+  })
   if (!response.ok) throw new Error(`Audio request failed: ${response.status}`)
   const reader = response.body?.getReader()
   if (!reader) throw new Error('Audio response is empty.')
@@ -23,13 +30,26 @@ export async function readAudio(url: string, signal?: AbortSignal): Promise<Arra
     await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
+  diagnosticInfo('audio.fetch.completed', {url, bytes: size})
   return new Blob(chunks).arrayBuffer()
 }
 
 export async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
+  diagnosticInfo('audio.decode.started', {bytes: bytes.byteLength})
   // OfflineAudioContext needs no playback permission or user gesture.
   const context = new OfflineAudioContext(1, 1, TRANSCRIPTION_SAMPLE_RATE)
-  return context.decodeAudioData(bytes.slice(0))
+  try {
+    const audio = await context.decodeAudioData(bytes.slice(0))
+    diagnosticInfo('audio.decode.completed', {
+      duration: audio.duration,
+      sampleRate: audio.sampleRate,
+      channels: audio.numberOfChannels,
+    })
+    return audio
+  } catch (error) {
+    diagnosticError('audio.decode.failed', error)
+    throw error
+  }
 }
 
 export async function prepareTranscriptionAudio(
@@ -52,3 +72,4 @@ export async function prepareTranscriptionAudio(
   const rendered = await context.startRendering()
   return rendered.getChannelData(0).slice()
 }
+import {diagnosticInfo, diagnosticError} from '../../shared/diagnostics'

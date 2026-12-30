@@ -5,6 +5,8 @@ const profile = (name) => `./dist/extension-profile-${name}`
 const ciFlags = process.env.CI ? ['--no-sandbox', '--disable-gpu'] : []
 
 export default {
+  define: {__FVM_DIAGNOSTICS__: process.env.FVM_DIAGNOSTICS === '1'},
+  commands: {dev: {define: {__FVM_DIAGNOSTICS__: true}}},
   browser: {
     chrome: {profile: profile('chrome'), browserFlags: ciFlags},
     chromium: {profile: profile('chromium'), browserFlags: ciFlags},
@@ -12,8 +14,8 @@ export default {
     firefox: {profile: profile('firefox')},
     'chromium-based': {
       profile: profile('chromium-based'),
-      browserFlags: ciFlags
+      browserFlags: ciFlags,
     },
-    'gecko-based': {profile: profile('gecko-based')}
-  }
+    'gecko-based': {profile: profile('gecko-based')},
+  },
 }
