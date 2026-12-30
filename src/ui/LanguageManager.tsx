@@ -74,6 +74,8 @@ export function LanguageManager({controls}: {controls: ModelControls}) {
       </section>}
       {(error || task.status === 'error') && <div className="error_message" role="alert">
         <p>{error || (task.status === 'error' ? task.message : '')}</p>
+        {!snapshot.modelsLoaded && <button className="model_button" disabled={pending}
+          onClick={() => void run({type: 'snapshot'})}>Retry loading languages</button>}
         {task.status === 'error' && lastInstall.length > 0 && <button className="model_button" disabled={busy}
           onClick={() => void run({type: 'install', ids: lastInstall, resume: false})}>Retry download</button>}
       </div>}
