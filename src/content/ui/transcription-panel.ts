@@ -61,6 +61,28 @@ export function injectVoiceActions(
     event.preventDefault()
     close()
   })
+  let pointerStartedOutside = false
+  function isOutsideDialog(event: MouseEvent) {
+    const bounds = dialog.getBoundingClientRect()
+    return (
+      event.target === dialog &&
+      (event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom)
+    )
+  }
+  dialog.addEventListener('pointerdown', (event) => {
+    pointerStartedOutside = event.button === 0 && isOutsideDialog(event)
+  })
+  dialog.addEventListener('pointercancel', () => {
+    pointerStartedOutside = false
+  })
+  dialog.addEventListener('click', (event) => {
+    const dismiss = pointerStartedOutside && isOutsideDialog(event)
+    pointerStartedOutside = false
+    if (dismiss) close()
+  })
   shadow.append(style, row, dialog)
   target.append(host)
   let language = 'auto',
@@ -242,7 +264,7 @@ export function injectVoiceActions(
     } else if (task.status === 'error') {
       panel.append(text(task.message, 'error'))
     }
-    controls.append(button(busy ? 'Cancel' : 'Hide', close))
+    controls.append(button(busy ? 'Cancel' : 'Exit', close))
     panel.append(controls)
     const privacy = document.createElement('small')
     privacy.textContent =
