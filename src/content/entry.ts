@@ -42,10 +42,11 @@ export default function initial() {
       })
       .catch((error) => diagnosticError('player.registration.failed', error, {playerId}))
 
+    let pendingDownload: Promise<void> | null = null
     const detach = transcription.attachPlayer(playerId, player, () => {
       const span = startDiagnosticSpan('download.operation', {playerId}, true)
       adoptDiagnosticTrace(playerId, span.trace)
-      return browserMessaging
+      pendingDownload = browserMessaging
         .sendPlayerRegistration({playerId, durationMs: player.durationMs, context})
         .catch((error: unknown) => {
           diagnosticError('download.player-registration.failed', error, {playerId})
@@ -72,11 +73,14 @@ export default function initial() {
           }
           span.end()
         })
+      return pendingDownload
     })
     return () => {
       diagnosticInfo('player.removed', {playerId, durationMs: player.durationMs})
-      browserMessaging.sendPlayerRemoval(playerId, context)
       detach()
+      const remove = () => browserMessaging.sendPlayerRemoval(playerId, context)
+      if (pendingDownload) void pendingDownload.then(remove, remove)
+      else remove()
     }
   })
   const blobAudioSource = new BlobAudioSource((candidate) => {
