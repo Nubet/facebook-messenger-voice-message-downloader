@@ -16,6 +16,7 @@ export function registerDiagnosticRecorder() {
   let sequence = 0
   let dropped = 0
   let persistenceError: string | null = null
+  let loadFailed = false
   let timer: ReturnType<typeof setTimeout> | null = null
   let queue = new Promise<Record<string, any>>((resolve, reject) => {
     chrome.storage.local.get(KEY, (values) => {
@@ -32,12 +33,16 @@ export function registerDiagnosticRecorder() {
         dropped = stored.dropped ?? 0
       }
     })
-    .catch(() => {})
+    .catch(() => {
+      loadFailed = true
+      persistenceError = 'Could not load persisted logs. Existing logs were left unchanged.'
+    })
   const flush = async () => {
     if (timer) {
       clearTimeout(timer)
       timer = null
     }
+    if (loadFailed) return
     try {
       await new Promise<void>((resolve, reject) => {
         chrome.storage.local.set({[KEY]: {schemaVersion: 1, sequence, dropped, records}}, () => {
@@ -120,6 +125,7 @@ export function registerDiagnosticRecorder() {
     if (message.type === 'diagnostics.clear') {
       queue = queue
         .then(async () => {
+          loadFailed = false
           records = []
           dropped = 0
           await flush()
