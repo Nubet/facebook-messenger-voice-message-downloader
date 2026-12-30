@@ -13,6 +13,7 @@ import {
 
 export class RuntimeController {
   private snapshot: RuntimeSnapshot = INITIAL_RUNTIME
+  private storageError: RuntimeSnapshot['modelTask'] | null = null
   private listeners = new Set<(snapshot: RuntimeSnapshot) => void>()
   private repository = new IndexedDbModelRepository(() => this.refreshModels())
   private service = new TranscriptionService(
@@ -35,11 +36,11 @@ export class RuntimeController {
   constructor() {
     this.changes.onmessage = () => {
       void this.refreshModels(false).catch(() =>
-        this.update({modelTask: {status: 'error', message: 'Could not refresh local models.'}})
+        this.reportStorageError('Could not refresh local models.')
       )
     }
     void this.refreshModels().catch(() =>
-      this.update({modelTask: {status: 'error', message: 'Could not open local model storage.'}})
+      this.reportStorageError('Could not open local model storage.')
     )
   }
   getSnapshot = () => this.snapshot
@@ -84,10 +85,16 @@ export class RuntimeController {
       }, 10 * 60_000)
     }
   }
+  private reportStorageError(message: string) {
+    this.storageError = {status: 'error', message}
+    this.update({modelTask: this.storageError})
+  }
   private async refreshModels(broadcast = true) {
     const installed = await this.repository.list()
     if (this.disposed) return
-    this.update({installed, modelsLoaded: true})
+    const recovered = this.storageError !== null && this.snapshot.modelTask === this.storageError
+    this.storageError = null
+    this.update({installed, modelsLoaded: true, ...(recovered ? {modelTask: {status: 'idle'} as const} : {})})
     if (broadcast) this.changes.postMessage('changed')
   }
   async command(command: RuntimeCommand): Promise<void> {
