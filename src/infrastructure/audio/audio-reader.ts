@@ -41,10 +41,12 @@ export async function readAudio(url: string, signal?: AbortSignal): Promise<Arra
   return new Blob(chunks).arrayBuffer()
 }
 
-export async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
+export async function decodeAudio(bytes: ArrayBuffer, sampleRate?: number): Promise<AudioBuffer> {
   diagnosticInfo('audio.decode.started', {bytes: bytes.byteLength})
   // OfflineAudioContext needs no playback permission or user gesture.
-  const context = new OfflineAudioContext(1, 1, TRANSCRIPTION_SAMPLE_RATE)
+  const context = sampleRate
+    ? new OfflineAudioContext(1, 1, sampleRate)
+    : new AudioContext()
   try {
     const audio = await context.decodeAudioData(bytes.slice(0))
     diagnosticInfo('audio.decode.completed', {
@@ -56,13 +58,15 @@ export async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
   } catch (error) {
     diagnosticError('audio.decode.failed', error)
     throw new Error('This audio format could not be read. Play the voice message briefly, then try again.')
+  } finally {
+    if (context instanceof AudioContext) await context.close()
   }
 }
 
 export async function prepareTranscriptionAudio(
   bytes: ArrayBuffer
 ): Promise<Float32Array<ArrayBuffer>> {
-  const audio = await decodeAudio(bytes)
+  const audio = await decodeAudio(bytes, TRANSCRIPTION_SAMPLE_RATE)
   if (audio.duration > MAX_TRANSCRIPTION_SECONDS) {
     throw new Error('Transcription supports voice messages up to 10 minutes.')
   }
