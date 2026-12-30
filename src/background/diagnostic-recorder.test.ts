@@ -5,7 +5,7 @@ afterEach(() => {
   vi.resetModules()
 })
 
-async function setup(enabled: boolean) {
+async function setup(enabled: boolean, readFails = false) {
   vi.resetModules()
   vi.stubGlobal('__FVM_DIAGNOSTICS__', enabled)
   let handler: (
@@ -27,7 +27,11 @@ async function setup(enabled: boolean) {
     },
     storage: {
       local: {
-        get: vi.fn((_key, callback) => { callback(saved) }),
+        get: vi.fn((_key, callback) => {
+          if (readFails) Object.assign(chrome.runtime, {lastError: {message: 'Read failed'}})
+          callback(saved)
+          Object.assign(chrome.runtime, {lastError: undefined})
+        }),
         set: vi.fn((values, callback) => { Object.assign(saved, values); callback() }),
       },
     },
@@ -113,6 +117,15 @@ describe('local development diagnostics', () => {
     diagnostics.startDiagnosticSpan('should-not-trace').end()
     expect(addListener).not.toHaveBeenCalled()
     expect(saved).toEqual({})
+  })
+  it('does not overwrite persisted logs after a failed startup read', async () => {
+    const {diagnostics, command} = await setup(true, true)
+    diagnostics.diagnosticInfo('in-memory')
+    const report = await command('diagnostics.export')
+    expect(report.persistenceError).toContain('Could not load persisted logs')
+    expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    await command('diagnostics.clear')
+    expect(chrome.storage.local.set).toHaveBeenCalled()
   })
   it('can export in-memory events even if browser storage is full', async () => {
     const {diagnostics, command} = await setup(true)
