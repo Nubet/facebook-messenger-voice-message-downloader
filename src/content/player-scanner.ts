@@ -9,6 +9,7 @@ export class PlayerScanner {
   private observer: MutationObserver | null = null
   private readonly detectedRoots = new Set<HTMLElement>()
   private readonly injectedUiCleanup = new Set<() => void>()
+  private readonly rootCleanup = new Map<HTMLElement, () => void>()
 
   constructor(
     private readonly adapter: PlayerAdapter,
@@ -41,6 +42,7 @@ export class PlayerScanner {
   removeInjectedUi() {
     this.injectedUiCleanup.forEach((cleanup) => cleanup())
     this.injectedUiCleanup.clear()
+    this.rootCleanup.clear()
   }
 
   private scan(root: ParentNode) {
@@ -51,12 +53,16 @@ export class PlayerScanner {
 
       this.detectedRoots.add(playerRoot)
       const cleanup = this.onPlayerDetected(this.adapter.toDetectedPlayer(playerRoot))
-      if (cleanup) this.injectedUiCleanup.add(cleanup)
+      if (cleanup) {this.injectedUiCleanup.add(cleanup); this.rootCleanup.set(playerRoot, cleanup)}
     })
   }
 
   private observeDom() {
     this.observer = new MutationObserver((mutations) => {
+      for (const [root, cleanup] of this.rootCleanup) {
+        if (root.isConnected) continue
+        cleanup(); this.rootCleanup.delete(root); this.injectedUiCleanup.delete(cleanup); this.detectedRoots.delete(root)
+      }
       if (!this.enabled || this.pendingFrame !== null) return
 
       const addedElements = mutations.flatMap((mutation) =>

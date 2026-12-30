@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from 'react'
+import {PopupTranscription} from './PopupTranscription'
 import {
   getPopupSnapshot,
   setDiagnostics,
@@ -81,6 +82,8 @@ function PopupContent() {
           <option value="wav">WAV</option>
         </select>
       </label>
+
+      <PopupTranscription />
 
       {snapshot.errorMessage ? (
         <p className="error_message" role="alert">

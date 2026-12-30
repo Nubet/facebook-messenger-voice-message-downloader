@@ -11,7 +11,12 @@ import {PlayerScanner} from './player-scanner'
 import {browserMessaging} from '../infrastructure/browser/browser-messaging'
 import {browserStorage} from '../infrastructure/browser/browser-storage'
 import type {ExecutionContext} from '../domain/audio/execution-context'
-import {injectDownloadButton} from './ui/download-button'
+import {injectVoiceActions} from './ui/transcription-panel'
+import {TranscriptionRuntimeClient} from '../infrastructure/browser/transcription-runtime-client'
+import {transcriptionSettings} from '../infrastructure/browser/transcription-settings'
+import {resolvePlayerAudio} from '../infrastructure/browser/browser-audio-resolver'
+import {readAudio} from '../infrastructure/audio/audio-reader'
+import {isRuntimeCommand} from '../messaging/transcription-messages'
 import {
   diagnosticError,
   diagnosticInfo,
@@ -24,6 +29,31 @@ export default function initial() {
   const adapter = getPlayerAdapter(location.hostname)
   if (!adapter) return () => {}
 
+  const runtime = new TranscriptionRuntimeClient()
+  let active: {id: string; ui: ReturnType<typeof injectVoiceActions>} | null = null
+  let generation = 0
+  let reading: AbortController | null = null
+  const unsubscribeRuntime = runtime.subscribe(snapshot => active?.ui.update(snapshot))
+  const connectModels = (port: chrome.runtime.Port) => {
+    if (port.name !== 'transcription-models' || port.sender?.id !== chrome.runtime.id) return
+    const unsubscribe = runtime.subscribe(snapshot => {
+      try {port.postMessage({snapshot})} catch {unsubscribe()}
+    })
+    const onCommand = (message: unknown) => {
+      if (!isRuntimeCommand(message) || !['snapshot', 'install', 'remove', 'cancel-install'].includes(message.type)) return
+      // Popup model downloads must never resume a private transcription implicitly.
+      const command = message.type === 'install' ? {...message, resume: false} : message
+      void runtime.command(command).catch(error => {
+        try {port.postMessage({error: error instanceof Error ? error.message : 'Operation failed.'})} catch {}
+      })
+    }
+    port.onMessage.addListener(onCommand)
+    port.onDisconnect.addListener(() => {unsubscribe(); port.onMessage.removeListener(onCommand)})
+    void runtime.command({type: 'snapshot'}).catch(error => {
+      try {port.postMessage({error: error instanceof Error ? error.message : 'Could not load models.'})} catch {}
+    })
+  }
+  chrome.runtime.onConnect.addListener(connectModels)
   const scanner = new PlayerScanner(adapter, (player) => {
     const context: ExecutionContext = {tabId: null, frameId: 0}
     const playerId = `player-${Date.now()}-${playerSequence++}`
@@ -34,7 +64,7 @@ export default function initial() {
       context,
     })
 
-    return injectDownloadButton(player.injectionTarget, () => {
+    const ui = injectVoiceActions(player.injectionTarget, () => {
       return browserMessaging
         .sendPlayerRegistration({playerId, durationMs: player.durationMs, context})
         .catch((error: unknown) => {
@@ -59,7 +89,34 @@ export default function initial() {
           diagnosticInfo('download.result', {playerId, result})
           if (!result.success) throw new Error(result.error ?? 'Download failed.')
         })
+    }, {
+      async start(language) {
+        if (active?.id !== playerId) active?.ui.hide()
+        const current = ++generation
+        reading?.abort()
+        reading = new AbortController()
+        active = {id: playerId, ui}
+        await runtime.command({type: 'release'})
+        const url = await resolvePlayerAudio(playerId, player.root)
+        const audio = url.startsWith('blob:') ? await readAudio(url, reading.signal) : url
+        if (generation !== current || !player.root.isConnected) return
+        await runtime.command({type: 'prepare', audio, language})
+      },
+      command: command => runtime.command(command),
+      close() {
+        if (active?.id !== playerId) return
+        generation++; reading?.abort(); active = null
+        void runtime.command({type: 'release'}).catch(() => {})
+      },
     })
+    void transcriptionSettings.getLanguage().then(language => ui.setLanguage(language)).catch(() => {})
+    return () => {
+      if (active?.id === playerId) {
+        generation++; reading?.abort(); active = null
+        void runtime.command({type: 'release'}).catch(() => {})
+      }
+      ui.dispose()
+    }
   })
   const blobAudioSource = new BlobAudioSource((candidate) => {
     browserMessaging.sendAudioCandidateToBackground(candidate)
@@ -106,6 +163,8 @@ export default function initial() {
     },
     stop: () => {
       scanner.stop()
+      generation++; reading?.abort(); active = null
+      void runtime.command({type: 'release'}).catch(() => {})
       blobAudioSource.stop()
       unsubscribeNetworkCandidates()
       unsubscribeNetworkCandidates = () => {}
@@ -117,5 +176,9 @@ export default function initial() {
     removeInjectedUi: () => scanner.removeInjectedUi(),
   }
 
-  return startContentLifecycle(pipeline)
+  const stop = startContentLifecycle(pipeline)
+  return () => {
+    stop(); unsubscribeRuntime(); runtime.dispose()
+    chrome.runtime.onConnect.removeListener(connectModels)
+  }
 }

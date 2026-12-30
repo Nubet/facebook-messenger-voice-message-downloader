@@ -22,6 +22,17 @@ const networkAudioSource = new NetworkAudioSource((candidate) => {
   browserMessaging.sendAudioCandidateToTab(candidate.context.tabId, candidate)
 })
 
+chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+  if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'audio.resolve' ||
+    !('playerId' in message) || typeof message.playerId !== 'string' || sender.tab?.id === undefined) return
+  if (!sender.url || !['https://www.facebook.com', 'https://www.messenger.com'].includes(new URL(sender.url).origin)) return
+  const context: ExecutionContext = {tabId: sender.tab.id, frameId: sender.frameId ?? 0, documentId: sender.documentId}
+  void correlationStore.getCandidate(message.playerId, context).then(candidate => {
+    respond(candidate && isAllowedDownloadUrl(candidate.url) ? {candidate} : {error: 'Audio is not ready yet. Play the voice message briefly, then try again.'})
+  }).catch(() => respond({error: 'Could not locate this voice message.'}))
+  return true
+})
+
 void browserStorage.getSettings().then((settings) => {
   setDiagnosticsEnabled(settings.diagnostics)
   if (settings.enabled) networkAudioSource.start()
