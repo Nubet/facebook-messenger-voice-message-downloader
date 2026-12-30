@@ -17,6 +17,49 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
+  it('rebinds repeated history remounts only to the exact player source', async () => {
+    const store = new AudioCorrelationStore()
+    const first = createCandidate({url: 'https://cdn.fbsbx.com/first.ogg'})
+    const second = createCandidate({url: 'https://cdn.fbsbx.com/second.ogg'})
+    await store.registerPlayer('original', 4000, context)
+    await store.registerAudio(first)
+    await store.registerAudio(second)
+    await store.unregisterPlayer('original', context)
+    for (let index = 0; index < 20; index++) {
+      const id = `remount-${index}`
+      await store.registerPlayer(id, 4000, context, first.url)
+      await store.registerPlayer(id, 4000, context)
+      expect(await store.getCandidate(id, context)).toEqual(first)
+      await store.unregisterPlayer(id, context)
+    }
+    await store.registerPlayer('other-message', 4000, context, second.url)
+    expect(await store.getCandidate('other-message', context)).toEqual(second)
+    await store.registerPlayer('unknown-source', 4000, context, 'https://cdn.fbsbx.com/missing.ogg')
+    expect(await store.getCandidate('unknown-source', context)).toBeNull()
+    await store.registerPlayer('other-document', 4000, {...context, documentId: 'other'}, first.url)
+    expect(await store.getCandidate('other-document', {...context, documentId: 'other'})).toBeNull()
+  })
+
+  it('recognizes the original page Blob URL while downloading its owned copy', async () => {
+    const store = new AudioCorrelationStore()
+    const candidate = createCandidate({source: 'blob', url: 'blob:owned', originalUrl: 'blob:page'})
+    await store.registerAudio(candidate)
+    await store.registerPlayer('remount', 4000, context, 'blob:page')
+    expect(await store.getCandidate('remount', context)).toEqual(candidate)
+  })
+
+  it('waits for the exact source when metadata arrives after a remount', async () => {
+    const store = new AudioCorrelationStore()
+    const candidate = createCandidate()
+    await store.registerPlayer('remount', 4000, context, candidate.url)
+    await store.registerAudio(createCandidate({url: 'https://cdn.fbsbx.com/wrong.ogg'}))
+    expect(await store.getCandidate('remount', context)).toBeNull()
+    await store.registerAudio(candidate)
+    expect(await store.getCandidate('remount', context)).toEqual(candidate)
+    await store.revokeAudio(candidate.url, context)
+    expect(await store.getCandidate('remount', context)).toBeNull()
+  })
+
   it.each(['blob', 'network'] as const)(
     'allows transcription when identical Blob and CDN bytes are captured with %s first',
     async (firstSource) => {

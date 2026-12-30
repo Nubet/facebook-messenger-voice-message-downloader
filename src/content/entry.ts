@@ -1,3 +1,4 @@
+import {resolvePlayerSource} from './media/player-source'
 import {startContentLifecycle, type ContentPipeline} from './content-lifecycle'
 import {getPlayerAdapter} from './dom/get-player-adapter'
 import {BlobAudioSource} from './media/blob-audio-source'
@@ -34,20 +35,24 @@ export default function initial() {
       mediaElements: player.root.querySelectorAll('audio,video').length,
     })
 
-    void browserMessaging
-      .sendPlayerRegistration({
+    const registration = resolvePlayerSource(player.root).then((sourceUrl) => {
+      if (!player.root.isConnected) return
+      diagnosticInfo('player.source.resolved', {playerId, resolved: Boolean(sourceUrl)})
+      return browserMessaging.sendPlayerRegistration({
         playerId,
         durationMs: player.durationMs,
+        sourceUrl,
         context,
       })
+    })
       .catch((error) => diagnosticError('player.registration.failed', error, {playerId}))
 
     let pendingDownload: Promise<void> | null = null
     const detach = transcription.attachPlayer(playerId, player, () => {
       const span = startDiagnosticSpan('download.operation', {playerId}, true)
       adoptDiagnosticTrace(playerId, span.trace)
-      pendingDownload = browserMessaging
-        .sendPlayerRegistration({playerId, durationMs: player.durationMs, context})
+      pendingDownload = registration.then(() => browserMessaging
+        .sendPlayerRegistration({playerId, durationMs: player.durationMs, context}))
         .catch((error: unknown) => {
           diagnosticError('download.player-registration.failed', error, {playerId})
         })

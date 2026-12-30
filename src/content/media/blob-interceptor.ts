@@ -1,3 +1,4 @@
+import {readPlayerSource} from './player-source'
 const originalCreateObjectUrl = URL.createObjectURL.bind(URL)
 let captureEnabled = false
 let diagnosticCount = 0
@@ -23,7 +24,16 @@ function log(event: string, details: Record<string, unknown> = {}) {
 export default function initial() {
   log('interceptor.started')
   const handleCommand = (event: MessageEvent<unknown>) => {
-    if (event.source !== window || !isCaptureCommand(event.data)) return
+    if (event.source !== window) return
+    const command = event.data as {type?: string; requestId?: string} | null
+    if (captureEnabled && command?.type === 'fvm.player-source' &&
+        typeof command.requestId === 'string' && /^[a-f0-9-]{36}$/.test(command.requestId)) {
+      const root = document.querySelector(`[data-fvm-source-request="${command.requestId}"]`)
+      window.postMessage({type: 'fvm.player-source-result', requestId: command.requestId,
+        url: root ? readPlayerSource(root) : undefined}, '*')
+      return
+    }
+    if (!isCaptureCommand(event.data)) return
 
     captureEnabled = event.data.enabled
     diagnosticsConnected = true

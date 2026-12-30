@@ -60,7 +60,8 @@ export class AudioCorrelationStore {
   async registerPlayer(
     playerId: string,
     durationMs: number,
-    context: ExecutionContext
+    context: ExecutionContext,
+    sourceUrl?: string
   ): Promise<CorrelationMatch | null> {
     await this.readyPromise
     this.cleanup()
@@ -77,7 +78,25 @@ export class AudioCorrelationStore {
           context: record.candidate.context,
         })),
     })
-    this.connected.set(playerKey, {playerId, durationMs, context, createdAt: this.now()})
+    sourceUrl ??= this.connected.get(playerKey)?.sourceUrl
+    this.connected.set(playerKey, {playerId, durationMs, context, sourceUrl, createdAt: this.now()})
+    if (sourceUrl) {
+      const exact = [...this.alternatives.values()].find(({candidate}) =>
+        hasSource(candidate, sourceUrl) && sameContext(candidate.context, context) &&
+        Math.abs(candidate.durationMs - durationMs) <= this.durationToleranceMs)
+      if (exact) {
+        this.readyCandidates.set(playerKey, {playerId, candidate: exact.candidate, createdAt: this.now()})
+        this.players.delete(playerKey)
+        await this.persist()
+        this.log('correlation.match.source-confirmed', {playerId, url: sourceUrl})
+        return {playerId, candidate: exact.candidate}
+      }
+      // Explicit source evidence must never fall back to another recording by duration.
+      this.readyCandidates.delete(playerKey)
+      await this.persist()
+      this.log('correlation.source.pending', {playerId, url: sourceUrl})
+      return null
+    }
     const existing = this.readyCandidates.get(playerKey)
     if (
       existing &&
@@ -133,6 +152,13 @@ export class AudioCorrelationStore {
     })
 
     this.alternatives.set(this.getAudioKey(candidate), {candidate, createdAt: this.now()})
+    for (const [key, player] of this.connected) {
+      if (player.sourceUrl && hasSource(candidate, player.sourceUrl) && sameContext(player.context, candidate.context) &&
+          Math.abs(player.durationMs - candidate.durationMs) <= this.durationToleranceMs) {
+        this.readyCandidates.set(key, {playerId: player.playerId, candidate, createdAt: this.now()})
+        this.players.delete(key)
+      }
+    }
     const match = this.findPlayerMatch(candidate)
     if (match) {
       this.players.delete(match.key)
@@ -217,7 +243,9 @@ export class AudioCorrelationStore {
       return null
     }
 
-    if (requireUnique) {
+    const confirmedSource = this.connected.get(key)?.sourceUrl
+    if (confirmedSource && !hasSource(readyCandidate.candidate, confirmedSource)) return null
+    if (requireUnique && !confirmedSource) {
       const duration = readyCandidate.candidate.durationMs
       const overlaps = (durationMs: number) =>
         Math.abs(durationMs - duration) <= this.durationToleranceMs
@@ -506,4 +534,8 @@ const emptyPersistence: StorePersistence = {
     return null
   },
   async save() {},
+}
+
+function hasSource(candidate: AudioCandidate, url: string) {
+  return candidate.url === url || (candidate.source === 'blob' && candidate.originalUrl === url)
 }

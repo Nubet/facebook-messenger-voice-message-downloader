@@ -132,7 +132,8 @@ browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => 
   await correlationStore.registerPlayer(
     registration.playerId,
     registration.durationMs,
-    withSenderContext(registration, sender).context
+    withSenderContext(registration, sender).context,
+    registration.sourceUrl
   )
 })
 

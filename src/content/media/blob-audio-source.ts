@@ -108,6 +108,7 @@ export class BlobAudioSource {
 
     const candidate: AudioCandidate = {
       url,
+      originalUrl: message.blobUrl,
       durationMs: message.durationMs,
       mimeType: message.blobType,
       source: 'blob',

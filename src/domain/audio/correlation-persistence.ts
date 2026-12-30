@@ -4,6 +4,7 @@ import type {ExecutionContext} from './execution-context'
 export type PersistedPlayerRecord = {
   playerId: string
   durationMs: number
+  sourceUrl?: string
   context: ExecutionContext
   createdAt: number
 }

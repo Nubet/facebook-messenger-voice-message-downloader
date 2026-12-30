@@ -13,6 +13,7 @@ export type PlayerRegisteredMessage = {
   type: 'player.registered'
   playerId: string
   durationMs: number
+  sourceUrl?: string
   context: ExecutionContext
 }
 
@@ -43,6 +44,7 @@ export function isPlayerRegisteredMessage(value: unknown): value is PlayerRegist
   return (
     value.type === 'player.registered' &&
     typeof value.playerId === 'string' &&
+    (value.sourceUrl === undefined || typeof value.sourceUrl === 'string') &&
     typeof value.durationMs === 'number' &&
     isExecutionContext(value.context)
   )
@@ -53,6 +55,7 @@ function isAudioCandidate(value: unknown): value is AudioCandidate {
 
   return (
     typeof value.url === 'string' &&
+    (value.originalUrl === undefined || typeof value.originalUrl === 'string') &&
     (value.contentHash === undefined ||
       (typeof value.contentHash === 'string' && /^[a-f0-9]{64}$/.test(value.contentHash))) &&
     typeof value.durationMs === 'number' &&
