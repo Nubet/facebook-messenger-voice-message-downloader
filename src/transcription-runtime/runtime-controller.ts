@@ -14,7 +14,7 @@ import {
 export class RuntimeController {
   private snapshot: RuntimeSnapshot = INITIAL_RUNTIME
   private listeners = new Set<(snapshot: RuntimeSnapshot) => void>()
-  private repository = new IndexedDbModelRepository()
+  private repository = new IndexedDbModelRepository(() => this.refreshModels())
   private service = new TranscriptionService(
     this.repository,
     new TinyAsrEngine(),

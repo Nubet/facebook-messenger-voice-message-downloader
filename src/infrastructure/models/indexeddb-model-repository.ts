@@ -65,6 +65,7 @@ export async function verifyModel(bytes: ArrayBuffer, model: ModelDescriptor) {
 }
 
 export class IndexedDbModelRepository implements ModelRepository {
+  constructor(private readonly onRepair: () => Promise<void> = async () => {}) {}
   async list() {
     const records: InstalledModel[] = await transaction('readonly', (_store, metadata) =>
       metadata.getAll()
@@ -82,6 +83,7 @@ export class IndexedDbModelRepository implements ModelRepository {
       await verifyModel(record.data, model)
     } catch {
       await this.remove(model.id)
+      await this.onRepair()
       throw new Error('The stored model was damaged and removed. Retry to download it again.')
     }
     const bytes = new Uint8Array(record.data)
