@@ -188,13 +188,10 @@ export class AudioCorrelationStore {
     await this.readyPromise
     const key = this.getPlayerKey(playerId, context)
     this.players.delete(key)
-    const matched = this.readyCandidates.get(key)
-    this.readyCandidates.delete(key)
-    this.log('correlation.player.removed', {playerId, context, releasedSource: Boolean(matched)})
-    // Messenger replaces player DOM while loading history. Let its replacement
-    // claim the captured source instead of leaving it attached to a dead player.
-    if (matched) await this.registerAudio(matched.candidate)
-    else await this.persist()
+    // Removal alone does not prove which message replaced this DOM node.
+    // Keep ownership rather than releasing audio into duration-based discovery.
+    this.log('correlation.player.removed', {playerId, context})
+    await this.persist()
   }
 
   async getCandidate(playerId: string, context: ExecutionContext, requireUnique = false) {

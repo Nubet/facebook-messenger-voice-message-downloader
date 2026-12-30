@@ -58,7 +58,7 @@ describe('audio correlation store', () => {
   })
 
   it.each(['before', 'after'] as const)(
-    'rebinds captured audio when a replacement registers %s the old player is removed',
+    'does not transfer audio by duration when another player registers %s removal',
     async (order) => {
       const store = new AudioCorrelationStore()
       const candidate = createCandidate({durationMs: 5187})
@@ -67,9 +67,9 @@ describe('audio correlation store', () => {
       if (order === 'before') await store.registerPlayer('replacement', 5187, context)
       await store.unregisterPlayer('old-player', context)
       if (order === 'after') await store.registerPlayer('replacement', 5187, context)
-      expect(await store.getCandidate('replacement', context)).toEqual(candidate)
-      expect(await store.getCandidate('replacement', context, true)).toEqual(candidate)
-      expect(await store.getCandidate('old-player', context)).toBeNull()
+      expect(await store.getCandidate('replacement', context)).toBeNull()
+      expect(await store.getCandidate('replacement', context, true)).toBeNull()
+      expect(await store.getCandidate('old-player', context)).toEqual(candidate)
     }
   )
 
