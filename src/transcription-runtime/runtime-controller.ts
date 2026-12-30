@@ -148,7 +148,7 @@ export class RuntimeController {
           .install(command.ids)
           .then((installed) => {
             if (installed && command.resume && generation === this.generation)
-              void this.service.resume()
+              void (command.language ? this.service.run(command.language) : this.service.resume())
           })
           .catch((error) =>
             this.update({

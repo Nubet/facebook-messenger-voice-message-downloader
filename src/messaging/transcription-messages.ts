@@ -24,7 +24,7 @@ export type RuntimeCommand =
   | {type: 'run'; language: string}
   | {type: 'cancel'}
   | {type: 'release'}
-  | {type: 'install'; ids: string[]; resume: boolean}
+  | {type: 'install'; ids: string[]; resume: boolean; language?: string}
   | {type: 'cancel-install'}
   | {type: 'remove'; id: string}
 
@@ -55,6 +55,7 @@ export function isRuntimeCommand(value: unknown): value is RuntimeCommand {
     case 'install':
       return (
         typeof value.resume === 'boolean' &&
+        (value.language === undefined || validLanguage(value.language)) &&
         Array.isArray(value.ids) &&
         value.ids.length > 0 &&
         value.ids.length <= MODELS.length &&

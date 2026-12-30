@@ -1,4 +1,4 @@
-import {AUDIO_LANGUAGES, MODELS, formatBytes, languageName} from '../../domain/models/catalog'
+import {AUDIO_LANGUAGES, MODELS, formatBytes, languageName, modelsForLanguage} from '../../domain/models/catalog'
 import {INITIAL_RUNTIME, type RuntimeSnapshot} from '../../messaging/transcription-messages'
 import {injectDownloadButton} from './download-button'
 import type {Transcript} from '../../domain/transcription/transcription'
@@ -93,11 +93,14 @@ export function injectVoiceActions(
   let localError: string | null = null
   let starting = false
   let attempt = 0
+  let editingLanguage = false
+  let previousResult: Transcript | null = null
+  let renderKey = ''
   function button(label: string, handler: () => void | Promise<void>, disabled = false) {
     const element = document.createElement('button')
     element.type = 'button'
     element.textContent = label
-    if (['Download and continue', 'Retry', 'Copy', 'Transcribe'].includes(label))
+    if (['Download and transcribe', 'Download and detect language', 'Transcribe again', 'Retry', 'Copy', 'Transcribe'].includes(label))
       element.className = 'primary'
     element.disabled = disabled
     element.onclick = () => {
@@ -119,6 +122,8 @@ export function injectVoiceActions(
   async function start(reuse = false) {
     const currentAttempt = ++attempt
     localError = null
+    if (state.transcription.status === 'done') previousResult = state.transcription.result
+    editingLanguage = false
     panel.hidden = false
     starting = true
     state = {...state, transcription: {status: 'working', label: 'Preparing audio…'}}
@@ -156,98 +161,142 @@ export function injectVoiceActions(
     transcribe.textContent = 'Transcribe'
     render()
   }
+  function updateProgress() {
+    const task = state.modelTask
+    const current = state.transcription
+    const progress = panel.querySelector<HTMLProgressElement>('progress')
+    const description = panel.querySelector<HTMLElement>('[data-download]')
+    if (task.status === 'downloading') {
+      if (progress) {
+        progress.max = task.total
+        progress.value = task.received
+      }
+      if (description) description.textContent = `File ${task.fileIndex} of ${task.fileCount} · ${Math.floor(task.received / task.total * 100)}% · ${formatBytes(task.received)} of ${formatBytes(task.total)}`
+    } else if (current.status === 'working' && progress) {
+      if (current.progress === undefined) progress.removeAttribute('value')
+      else {
+        progress.max = 1
+        progress.value = current.progress
+      }
+    }
+  }
   function render() {
     if (disposed || panel.hidden) return
-    const focus =
-      shadow.activeElement instanceof HTMLElement
-        ? shadow.activeElement.getAttribute('data-focus')
-        : null
+    const current = starting
+      ? {status: 'working' as const, label: 'Preparing audio…', progress: undefined}
+      : state.transcription
+    const task = state.modelTask
+    // Progress events update existing nodes, preserving focus, selection and scroll.
+    const key = JSON.stringify({
+      current: current.status === 'working' ? {...current, progress: undefined} : current,
+      task: task.status === 'downloading' ? {status: task.status} : task,
+      installed: state.installed.map((item) => item.id),
+      language, editingLanguage, localError,
+    })
+    if (key === renderKey) {
+      updateProgress()
+      return
+    }
+    renderKey = key
+    const focus = shadow.activeElement?.getAttribute('data-focus')
     panel.replaceChildren()
-    const title = document.createElement('strong')
+    const title = document.createElement('h2')
     title.id = 'transcription-title'
     title.className = 'title'
-    title.textContent = 'Local transcription'
+    title.textContent = 'Transcription'
     panel.append(title)
     const status = document.createElement('div')
     status.className = 'status'
     status.setAttribute('role', 'status')
     status.setAttribute('aria-live', 'polite')
     panel.append(status)
-    const current = starting
-      ? {status: 'working' as const, label: 'Preparing audio…', progress: undefined}
-      : state.transcription
-    const busy = current.status === 'working'
-    const label = document.createElement('label')
-    label.textContent = 'Audio language'
-    const select = document.createElement('select')
-    select.setAttribute('data-focus', 'language')
-    select.setAttribute('aria-label', 'Audio language')
-    select.disabled = busy
-    for (const option of [{code: 'auto', name: 'Auto-detect'}, ...AUDIO_LANGUAGES]) {
-      const element = document.createElement('option')
-      element.value = option.code
-      element.textContent = option.name
-      select.append(element)
-    }
-    select.value = language
-    select.onchange = () => {
-      language = select.value
-      localError = null
-      void (prepared ? actions.command({type: 'run', language}) : start()).catch(fail)
-    }
-    label.append(select)
-    panel.append(label)
+    const busy = current.status === 'working' || task.status === 'downloading'
     const controls = document.createElement('div')
     controls.className = 'actions'
-    if (localError) {
+    const showLanguage = !busy && (current.status !== 'done' || editingLanguage)
+    if (showLanguage) {
+      const label = document.createElement('label')
+      label.textContent = 'Audio language'
+      const select = document.createElement('select')
+      select.setAttribute('data-focus', 'language')
+      for (const option of [{code: 'auto', name: 'Auto-detect'}, ...AUDIO_LANGUAGES]) {
+        const element = document.createElement('option')
+        element.value = option.code
+        element.textContent = option.name
+        select.append(element)
+      }
+      select.value = language
+      select.onchange = () => {
+        language = select.value
+        localError = null
+        render()
+      }
+      label.append(select)
+      panel.append(label)
+    }
+    if (task.status === 'downloading') {
+      status.textContent = 'Downloading required files…'
+      const description = text('')
+      description.dataset.download = ''
+      panel.append(description)
+      const progress = document.createElement('progress')
+      progress.setAttribute('aria-label', 'Required files download')
+      panel.append(progress)
+      controls.append(button('Cancel download', () => actions.command({type: 'cancel-install'})))
+    } else if (localError) {
       const error = text(localError, 'error')
       error.setAttribute('role', 'alert')
       panel.append(error)
       controls.append(button('Retry', start))
     } else if (current.status === 'working') {
       status.textContent = current.label
-      if (current.progress !== undefined) {
-        const progress = document.createElement('progress')
-        progress.max = 1
-        progress.value = current.progress
-        progress.setAttribute('aria-label', current.label)
-        panel.append(progress)
-      }
+      const progress = document.createElement('progress')
+      progress.setAttribute('aria-label', current.label)
+      panel.append(progress)
+      controls.append(button('Cancel transcription', cancel))
     } else if (current.status === 'model-required') {
-      const missing = MODELS.filter((model) => current.modelIds.includes(model.id))
-      status.textContent =
-        current.language === 'auto'
-          ? 'Set up local transcription'
-          : `${languageName(current.language)} model required`
-      panel.append(
-        text(
-          `Download ${missing.map((model) => model.name).join(' + ')} (${formatBytes(missing.reduce((size, model) => size + model.bytes, 0))}). Stored on this device for future use.`
-        )
+      const missing = modelsForLanguage(language).filter(
+        (model) => !state.installed.some((item) => item.id === model.id)
       )
-      controls.append(
-        button(
-          'Download and continue',
-          () => actions.command({type: 'install', ids: current.modelIds, resume: true}),
-          state.modelTask.status === 'downloading'
-        )
-      )
+      status.textContent = 'Set up transcription'
+      if (missing.length) {
+        panel.append(text(`Download ${formatBytes(missing.reduce((size, model) => size + model.bytes, 0))} once. The files stay on this device until you remove them.`))
+        if (language === 'auto')
+          panel.append(text('This download identifies the language. You may then need its language files. Choose a language above to download its required files together.'))
+      }
+      controls.append(button(
+        missing.length ? (language === 'auto' ? 'Download and detect language' : 'Download and transcribe') : 'Transcribe',
+        () => missing.length
+          ? actions.command({type: 'install', ids: missing.map((model) => model.id), resume: true, language})
+          : actions.command({type: 'run', language})
+      ))
     } else if (current.status === 'language-required') {
-      status.textContent =
-        'Could not confidently detect the language. Choose the audio language above.'
+      status.textContent = 'Choose the language spoken in this message.'
+      controls.append(button('Transcribe', () => actions.command({type: 'run', language}), language === 'auto'))
     } else if (current.status === 'done') {
-      status.textContent = `Transcribed · ${languageName(current.result.language)}`
+      status.textContent = languageName(current.result.language)
       panel.append(text(current.result.text || 'No speech detected.', 'text'))
-      if (current.result.text)
-        controls.append(
-          button('Copy', async () => {
-            try {
-              await navigator.clipboard.writeText(current.result.text)
-              status.textContent = 'Copied'
-            } catch {
-              throw new Error('Could not copy. Select the transcript text and copy it manually.')
-            }
-          })
-        )
+      if (current.result.text) {
+        const copy = button('Copy', async () => {
+          try {
+            await navigator.clipboard.writeText(current.result.text)
+            copy.textContent = 'Copied'
+            copy.setAttribute('aria-label', 'Transcript copied')
+          } catch {
+            throw new Error('Could not copy. Select the transcript text and copy it manually.')
+          }
+        })
+        controls.append(copy)
+      }
+      if (editingLanguage) {
+        controls.append(button('Transcribe again', start))
+        controls.append(button('Keep current transcript', () => { editingLanguage = false; render() }))
+      } else controls.append(button('Change language', () => {
+        language = current.result.language
+        editingLanguage = true
+        render()
+        panel.querySelector('select')?.focus()
+      }))
     } else if (current.status === 'error') {
       const error = text(current.message, 'error')
       error.setAttribute('role', 'alert')
@@ -257,36 +306,26 @@ export function injectVoiceActions(
       status.textContent = 'Ready to transcribe.'
       controls.append(button('Transcribe', start))
     }
-    const task = state.modelTask
-    if (task.status === 'downloading') {
-      panel.append(
-        text(
-          `Downloading ${MODELS.find((model) => model.id === task.id)?.name ?? 'model'}… ${Math.floor((task.received / task.total) * 100)}%`
-        )
-      )
-      const progress = document.createElement('progress')
-      progress.max = task.total
-      progress.value = task.received
-      progress.setAttribute('aria-label', 'Model download')
-      panel.append(progress)
-      controls.append(button('Cancel download', () => actions.command({type: 'cancel-install'})))
-    } else if (task.status === 'error') {
-      panel.append(text(task.message, 'error'))
+    if (task.status === 'error') {
+      const error = text(task.message, 'error')
+      error.setAttribute('role', 'alert')
+      panel.append(error)
     }
-    if (busy) controls.append(button('Cancel transcription', cancel))
+    if (previousResult && current.status !== 'done') {
+      const details = document.createElement('details')
+      const summary = document.createElement('summary')
+      summary.textContent = 'Previous transcript'
+      details.append(summary, text(previousResult.text, 'text'))
+      panel.append(details)
+    }
     controls.append(button('Exit', close))
     panel.append(controls)
-    const privacy = document.createElement('small')
-    privacy.textContent =
-      'Runs on your device. Audio and transcripts are not uploaded. Kept only for this session.'
-    panel.append(privacy)
-    panel
-      .querySelectorAll('button')
-      .forEach((element) => element.setAttribute('data-focus', element.textContent ?? ''))
-    if (focus)
-      Array.from(panel.querySelectorAll<HTMLElement>('[data-focus]'))
-        .find((element) => element.getAttribute('data-focus') === focus)
-        ?.focus()
+    updateProgress()
+    panel.querySelectorAll('button').forEach((element) =>
+      element.setAttribute('data-focus', element.textContent ?? '')
+    )
+    if (focus) Array.from(panel.querySelectorAll<HTMLElement>('[data-focus]'))
+      .find((element) => element.getAttribute('data-focus') === focus)?.focus()
   }
   transcribe.onclick = () => {
     if (!panel.hidden) {
@@ -301,7 +340,11 @@ export function injectVoiceActions(
   }
   return {
     update(snapshot: RuntimeSnapshot) {
+      const previous = state.transcription
       state = snapshot
+      if (snapshot.transcription.status === 'model-required' && snapshot.transcription.language !== 'auto'
+        && (previous.status !== 'model-required' || previous.language !== snapshot.transcription.language))
+        language = snapshot.transcription.language
       transcribe.textContent = snapshot.transcription.status === 'done'
         ? 'View transcript'
         : snapshot.transcription.status === 'working' ? 'Transcribing…' : 'Transcribe'

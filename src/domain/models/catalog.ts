@@ -17,6 +17,11 @@ export const LANGUAGE_MODELS = MODELS.filter((model) => model.languages.length >
 export function modelForLanguage(language: string) {
   return LANGUAGE_MODELS.find((model) => model.languages.includes(language))
 }
+export function modelsForLanguage(language: string): readonly ModelDescriptor[] {
+  if (language === 'auto') return [LANGUAGE_MODEL]
+  const model = modelForLanguage(language)
+  return model ? [model, SPEECH_MODEL] : []
+}
 export function languageName(language: string): string {
   const aliases: Record<string, string> = {
     sr_latn: 'Serbian (Latin)',

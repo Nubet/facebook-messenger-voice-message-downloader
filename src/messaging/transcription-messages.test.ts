@@ -23,6 +23,8 @@ describe('transcription message boundary', () => {
   })
   it('allows only catalog models and requires an explicit resume flag', () => {
     expect(isRuntimeCommand({type: 'install', ids: [LANGUAGE_MODEL.id], resume: false})).toBe(true)
+    expect(isRuntimeCommand({type: 'install', ids: [LANGUAGE_MODEL.id], resume: true, language: 'pl'})).toBe(true)
+    expect(isRuntimeCommand({type: 'install', ids: [LANGUAGE_MODEL.id], resume: true, language: 'unknown'})).toBe(false)
     expect(
       isRuntimeCommand({type: 'install', ids: ['https://example.com/model'], resume: true})
     ).toBe(false)

@@ -22,10 +22,22 @@ export class ModelManager {
     const controller = new AbortController()
     this.abort = controller
     try {
-      for (const id of new Set(ids)) {
+      const installed = await this.repository.list()
+      const requested = [...new Set(ids)].map((id) => {
         const model = MODELS.find((item) => item.id === id)
         if (!model) throw new Error('Unknown language model.')
-        this.emit({status: 'downloading', id, received: 0, total: model.bytes})
+        return model
+      }).filter((model) => !installed.some((item) => item.id === model.id))
+      const total = requested.reduce((sum, model) => sum + model.bytes, 0)
+      let completed = 0
+      for (const [index, model] of requested.entries()) {
+        controller.signal.throwIfAborted()
+        const id = model.id
+        const progress = (received: number) => this.emit({
+          status: 'downloading', id, received: completed + Math.min(received, model.bytes),
+          total, fileIndex: index + 1, fileCount: requested.length,
+        })
+        progress(0)
         // Serialize installation across tabs; a waiting tab reuses the first completed download.
         await this.lock.run(
           id,
@@ -35,11 +47,12 @@ export class ModelManager {
             await this.repository.install(model, controller.signal, (received) => {
               if (Date.now() - lastUpdate < 150 && received !== model.bytes) return
               lastUpdate = Date.now()
-              this.emit({status: 'downloading', id, received, total: model.bytes})
+              progress(received)
             })
           },
           controller.signal
         )
+        completed += model.bytes
         await this.changed()
       }
       controller.signal.throwIfAborted()

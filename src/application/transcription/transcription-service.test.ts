@@ -25,6 +25,13 @@ function fixture(installed: string[] = []) {
 }
 
 describe('local transcription', () => {
+  it('requests only the selected language and speech detection for manual setup', async () => {
+    const {service, states, engine} = fixture()
+    await service.run('pl')
+    expect(states.at(-1)).toEqual({status: 'model-required',
+      modelIds: [modelForLanguage('pl')!.id, SPEECH_MODEL.id], language: 'pl'})
+    expect(engine.detect).not.toHaveBeenCalled()
+  })
   it('requires explicit model installation before detecting or transcribing', async () => {
     const {service, states, engine, repository} = fixture()
     await service.run('auto')
