@@ -2,6 +2,8 @@ import type {AudioCandidate} from '../../domain/audio/audio-candidate'
 import {
   isAudioDetectedMessage,
   isPlayerRegisteredMessage,
+  isPlayerUnregisteredMessage,
+  type PlayerUnregisteredMessage,
   type AudioDetectedMessage,
   type PlayerRegisteredMessage,
 } from '../../messaging/audio-messages'
@@ -69,6 +71,31 @@ export const browserMessaging = {
         }
       )
     })
+  },
+
+  sendPlayerRemoval(playerId: string, context: ExecutionContext) {
+    chrome.runtime.sendMessage(
+      {type: 'player.unregistered', playerId, context} satisfies PlayerUnregisteredMessage,
+      () => void chrome.runtime.lastError
+    )
+  },
+
+  subscribeToPlayerRemovals(
+    listener: (message: PlayerUnregisteredMessage, sender: chrome.runtime.MessageSender) => Promise<void>
+  ) {
+    const handleMessage = (
+      message: unknown,
+      sender: chrome.runtime.MessageSender,
+      respond: (result: DownloadResult) => void
+    ) => {
+      if (!isPlayerUnregisteredMessage(message)) return
+      void listener(message, sender)
+        .then(() => respond({success: true}))
+        .catch((error: unknown) => respond({success: false, error: getErrorMessage(error)}))
+      return true
+    }
+    chrome.runtime.onMessage.addListener(handleMessage)
+    return () => chrome.runtime.onMessage.removeListener(handleMessage)
   },
 
   requestDownload(

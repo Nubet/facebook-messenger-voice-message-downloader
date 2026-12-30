@@ -17,6 +17,32 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
+  it.each(['before', 'after'] as const)(
+    'rebinds captured audio when a replacement registers %s the old player is removed',
+    async (order) => {
+      const store = new AudioCorrelationStore()
+      const candidate = createCandidate({durationMs: 5187})
+      await store.registerPlayer('old-player', 5187, context)
+      await store.registerAudio(candidate)
+      if (order === 'before') await store.registerPlayer('replacement', 5187, context)
+      await store.unregisterPlayer('old-player', context)
+      if (order === 'after') await store.registerPlayer('replacement', 5187, context)
+      expect(await store.getCandidate('replacement', context)).toEqual(candidate)
+      expect(await store.getCandidate('replacement', context, true)).toEqual(candidate)
+      expect(await store.getCandidate('old-player', context)).toBeNull()
+    }
+  )
+
+  it('does not release sources across documents or steal from a connected player', async () => {
+    const store = new AudioCorrelationStore()
+    await store.registerPlayer('old-player', 5187, context)
+    await store.registerAudio(createCandidate({durationMs: 5187}))
+    await store.registerPlayer('different-player', 5187, context)
+    await store.unregisterPlayer('old-player', {...context, documentId: 'other'})
+    expect(await store.getCandidate('different-player', context)).toBeNull()
+    expect(await store.getCandidate('old-player', context)).not.toBeNull()
+  })
+
   it('retains all matched messages while models download and another message transcribes', async () => {
     let now = 1000
     const store = new AudioCorrelationStore({now: () => now})

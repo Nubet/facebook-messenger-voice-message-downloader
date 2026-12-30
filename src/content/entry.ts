@@ -42,7 +42,7 @@ export default function initial() {
       })
       .catch((error) => diagnosticError('player.registration.failed', error, {playerId}))
 
-    return transcription.attachPlayer(playerId, player, () => {
+    const detach = transcription.attachPlayer(playerId, player, () => {
       const span = startDiagnosticSpan('download.operation', {playerId}, true)
       adoptDiagnosticTrace(playerId, span.trace)
       return browserMessaging
@@ -73,6 +73,11 @@ export default function initial() {
           span.end()
         })
     })
+    return () => {
+      diagnosticInfo('player.removed', {playerId, durationMs: player.durationMs})
+      browserMessaging.sendPlayerRemoval(playerId, context)
+      detach()
+    }
   })
   const blobAudioSource = new BlobAudioSource((candidate) => {
     browserMessaging.sendAudioCandidateToBackground(candidate)

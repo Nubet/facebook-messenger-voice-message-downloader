@@ -154,6 +154,19 @@ export class AudioCorrelationStore {
     return null
   }
 
+  async unregisterPlayer(playerId: string, context: ExecutionContext): Promise<void> {
+    await this.readyPromise
+    const key = this.getPlayerKey(playerId, context)
+    this.players.delete(key)
+    const matched = this.readyCandidates.get(key)
+    this.readyCandidates.delete(key)
+    this.log('correlation.player.removed', {playerId, context, releasedSource: Boolean(matched)})
+    // Messenger replaces player DOM while loading history. Let its replacement
+    // claim the captured source instead of leaving it attached to a dead player.
+    if (matched) await this.registerAudio(matched.candidate)
+    else await this.persist()
+  }
+
   async getCandidate(playerId: string, context: ExecutionContext, requireUnique = false) {
     await this.readyPromise
     this.cleanup()

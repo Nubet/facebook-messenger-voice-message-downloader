@@ -101,6 +101,10 @@ browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => 
   )
 })
 
+browserMessaging.subscribeToPlayerRemovals((message, sender) =>
+  correlationStore.unregisterPlayer(message.playerId, withSenderContext(message, sender).context)
+)
+
 browserMessaging.subscribeToDownloadRequests((request, sender) => {
   adoptDiagnosticTrace(request.playerId, request.trace)
   return handleDownloadRequest(

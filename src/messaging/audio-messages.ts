@@ -16,6 +16,21 @@ export type PlayerRegisteredMessage = {
   context: ExecutionContext
 }
 
+export type PlayerUnregisteredMessage = {
+  type: 'player.unregistered'
+  playerId: string
+  context: ExecutionContext
+}
+
+export function isPlayerUnregisteredMessage(value: unknown): value is PlayerUnregisteredMessage {
+  return (
+    isRecord(value) &&
+    value.type === 'player.unregistered' &&
+    typeof value.playerId === 'string' &&
+    isExecutionContext(value.context)
+  )
+}
+
 export function isAudioDetectedMessage(value: unknown): value is AudioDetectedMessage {
   if (!isRecord(value)) return false
 
