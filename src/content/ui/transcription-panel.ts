@@ -137,6 +137,7 @@ export function injectVoiceActions(
     } catch (error) {
       if (currentAttempt !== attempt) return
       prepared = false
+      state = {...state, transcription: {status: 'idle'}}
       fail(error)
     } finally {
       if (currentAttempt === attempt) {
