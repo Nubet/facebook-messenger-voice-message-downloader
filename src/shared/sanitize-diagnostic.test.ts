@@ -24,3 +24,10 @@ describe('diagnostic data minimization', () => {
     expect(safe.message).toHaveLength(1000)
   })
 })
+
+// Regression: a redacted-looking suffix must not bypass credential removal.
+it('redacts credentials and extra paths before a source marker', () => {
+  const result = JSON.stringify(sanitizeDiagnostic('https://user:secret@example.com/private/[source-abcd]'))
+  expect(result).not.toContain('secret')
+  expect(result).not.toContain('private')
+})

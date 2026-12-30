@@ -1,6 +1,6 @@
 /** Stable source identity without retaining media paths or signed query strings. */
 export function diagnosticSource(url: string) {
-  if (/\/\[source-[a-f0-9]+\]$/.test(url)) return url
+  if (/^(?:https?:|blob:)\/\/[a-zA-Z0-9.-]+\/\[source-[a-f0-9]+\]$/.test(url)) return url
   let hash = 2166136261
   for (const char of url) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619)
   try {
