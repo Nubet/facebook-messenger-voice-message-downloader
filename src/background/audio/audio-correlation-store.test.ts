@@ -17,6 +17,51 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
+  it('removes earlier duration discovery when an exact source becomes known', async () => {
+    const store = new AudioCorrelationStore()
+    await store.registerPlayer('voice', 4000, context)
+    await store.registerPlayer('voice', 4000, context, 'https://cdn.fbsbx.com/exact.ogg')
+    await store.registerAudio(createCandidate())
+    expect(await store.getCandidate('voice', context, false)).toBeNull()
+  })
+
+  it.each(['audio-first', 'player-first'] as const)('consumes exact sources without duration reuse (%s)', async (order) => {
+    const store = new AudioCorrelationStore()
+    const candidate = createCandidate()
+    if (order === 'audio-first') await store.registerAudio(candidate)
+    await store.registerPlayer('exact', 4000, context, candidate.url)
+    await store.registerPlayer('unrelated', 4000, context)
+    if (order === 'player-first') await store.registerAudio(candidate)
+    expect(await store.getCandidate('unrelated', context, false)).toBeNull()
+    expect(await store.getCandidate('exact', context)).toEqual(candidate)
+    await store.unregisterPlayer('exact', context)
+    await store.registerPlayer('remount', 4000, context, candidate.url)
+    expect(await store.getCandidate('remount', context)).toEqual(candidate)
+  })
+
+  it.each(['expiry', 'capacity'] as const)('retains ambiguity after evidence eviction by %s and restart', async (reason) => {
+    let now = 0
+    let snapshot: import('../../domain/audio/correlation-persistence').PersistedCorrelationState | null = null
+    const options = {now: () => now, maxRecords: 2, persistence: {
+      load: async () => snapshot,
+      save: async (state: NonNullable<typeof snapshot>) => {snapshot = state},
+    }}
+    const store = new AudioCorrelationStore(options)
+    await store.registerPlayer('voice', 4000, context)
+    await store.registerAudio(createCandidate())
+    await store.registerAudio(createCandidate({url: 'https://cdn.fbsbx.com/other.ogg'}))
+    if (reason === 'expiry') now = 31_000
+    await store.registerAudio(createCandidate({url: 'https://cdn.fbsbx.com/third.ogg', durationMs: 20000}))
+    expect(snapshot!.alternatives!.length).toBeLessThanOrEqual(2)
+    expect(await store.getCandidate('voice', context)).toBeNull()
+    const restored = new AudioCorrelationStore(options)
+    expect(await restored.getCandidate('voice', context)).toBeNull()
+    await restored.registerPlayer('exact', 4000, context, createCandidate().url)
+    expect(await restored.getCandidate('exact', context)).not.toBeNull()
+    await restored.registerPlayer('future', 4000, context)
+    expect(await restored.getCandidate('future', context)).toBeNull()
+  })
+
   it('rebinds repeated history remounts only to the exact player source', async () => {
     const store = new AudioCorrelationStore()
     const first = createCandidate({url: 'https://cdn.fbsbx.com/first.ogg'})

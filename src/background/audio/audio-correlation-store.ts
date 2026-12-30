@@ -33,11 +33,14 @@ export class AudioCorrelationStore {
   private readonly log: NonNullable<AudioCorrelationStoreOptions['onDiagnostic']>
   private readonly players = new Map<string, PlayerRecord>()
   private readonly connected = new Map<string, PlayerRecord>()
+  // Once discovery evidence is discarded, new duration-only associations are unsafe.
+  private readonly incompleteContexts = new Map<string, ExecutionContext>()
+  private evidenceOverflow = false
   private readonly alternatives = new Map<string, AudioRecord>()
   private readonly audio = new Map<string, AudioRecord>()
   private readonly readyCandidates = new Map<
     string,
-    {playerId: string; candidate: AudioCandidate; createdAt: number}
+    {playerId: string; candidate: AudioCandidate; createdAt: number; ambiguityUnknown?: boolean}
   >()
   private readonly now: () => number
   private readonly persistence: StorePersistence
@@ -81,12 +84,15 @@ export class AudioCorrelationStore {
     sourceUrl ??= this.connected.get(playerKey)?.sourceUrl
     this.connected.set(playerKey, {playerId, durationMs, context, sourceUrl, createdAt: this.now()})
     if (sourceUrl) {
-      const exact = [...this.alternatives.values()].find(({candidate}) =>
+      this.players.delete(playerKey)
+      const exact = [...this.alternatives.values(), ...this.readyCandidates.values()].find(({candidate}) =>
         hasSource(candidate, sourceUrl) && sameContext(candidate.context, context) &&
         Math.abs(candidate.durationMs - durationMs) <= this.durationToleranceMs)
       if (exact) {
         this.readyCandidates.set(playerKey, {playerId, candidate: exact.candidate, createdAt: this.now()})
         this.players.delete(playerKey)
+        this.audio.delete(this.getAudioKey(exact.candidate))
+        this.enforceLimit()
         await this.persist()
         this.log('correlation.match.source-confirmed', {playerId, url: sourceUrl})
         return {playerId, candidate: exact.candidate}
@@ -152,12 +158,20 @@ export class AudioCorrelationStore {
     })
 
     this.alternatives.set(this.getAudioKey(candidate), {candidate, createdAt: this.now()})
+    let exactMatch: CorrelationMatch | null = null
     for (const [key, player] of this.connected) {
       if (player.sourceUrl && hasSource(candidate, player.sourceUrl) && sameContext(player.context, candidate.context) &&
           Math.abs(player.durationMs - candidate.durationMs) <= this.durationToleranceMs) {
         this.readyCandidates.set(key, {playerId: player.playerId, candidate, createdAt: this.now()})
         this.players.delete(key)
+        exactMatch = {playerId: player.playerId, candidate}
       }
+    }
+    if (exactMatch) {
+      this.audio.delete(this.getAudioKey(candidate))
+      this.enforceLimit()
+      await this.persist()
+      return exactMatch
     }
     const match = this.findPlayerMatch(candidate)
     if (match) {
@@ -246,6 +260,10 @@ export class AudioCorrelationStore {
     const confirmedSource = this.connected.get(key)?.sourceUrl
     if (confirmedSource && !hasSource(readyCandidate.candidate, confirmedSource)) return null
     if (requireUnique && !confirmedSource) {
+      if (readyCandidate.ambiguityUnknown) {
+        this.log('correlation.resolve.rejected', {playerId, reason: 'discarded-ambiguity-evidence'})
+        return null
+      }
       const duration = readyCandidate.candidate.durationMs
       const overlaps = (durationMs: number) =>
         Math.abs(durationMs - duration) <= this.durationToleranceMs
@@ -328,6 +346,9 @@ export class AudioCorrelationStore {
 
   async clearTab(tabId: number) {
     await this.readyPromise
+    for (const [key, context] of this.incompleteContexts) {
+      if (context.tabId === tabId) this.incompleteContexts.delete(key)
+    }
     for (const [key, record] of this.connected) {
       if (record.context.tabId === tabId) this.connected.delete(key)
     }
@@ -346,6 +367,10 @@ export class AudioCorrelationStore {
   private async restore() {
     const state = await this.persistence.load().catch(() => null)
     if (!state) return
+    this.evidenceOverflow = state.evidenceOverflow === true
+    for (const context of state.incompleteContexts ?? []) {
+      if (isExecutionContext(context)) this.markIncomplete(context)
+    }
 
     for (const record of state.connected ?? state.players) {
       if (isPlayerRecord(record)) this.connected.set(this.getPlayerKey(record.playerId, record.context), record)
@@ -371,6 +396,7 @@ export class AudioCorrelationStore {
           playerId: record.playerId,
           candidate: record.candidate,
           createdAt: record.createdAt,
+          ambiguityUnknown: record.ambiguityUnknown === true,
         })
       }
     }
@@ -378,6 +404,7 @@ export class AudioCorrelationStore {
   }
 
   private findAudioMatch(durationMs: number, context: ExecutionContext) {
+    if (this.evidenceOverflow || this.incompleteContexts.has(getContextKey(context))) return null
     let best: {key: string; record: AudioRecord; score: number} | null = null
 
     for (const [key, record] of this.audio) {
@@ -394,6 +421,7 @@ export class AudioCorrelationStore {
   }
 
   private findPlayerMatch(candidate: AudioCandidate) {
+    if (this.evidenceOverflow || this.incompleteContexts.has(getContextKey(candidate.context))) return null
     let best: {key: string; record: PlayerRecord; score: number} | null = null
 
     for (const [key, record] of this.players) {
@@ -426,12 +454,41 @@ export class AudioCorrelationStore {
       }
     }
 
+    for (const [key, record] of this.alternatives) {
+      if (record.createdAt < expiresAt) this.discardAlternative(key, record)
+    }
+
     // A matched source belongs to its document, not to the short discovery window.
     // Blob URLs remain owned by the content script until it stops or evicts them.
     this.enforceLimit()
   }
 
+  private markIncomplete(context: ExecutionContext) {
+    const key = getContextKey(context)
+    if (this.incompleteContexts.has(key)) return
+    if (this.incompleteContexts.size >= this.maxRecords) this.evidenceOverflow = true
+    else this.incompleteContexts.set(key, context)
+  }
+
+  private discardAlternative(key: string, record: AudioRecord) {
+    this.markIncomplete(record.candidate.context)
+    for (const match of this.readyCandidates.values()) {
+      if (sameContext(match.candidate.context, record.candidate.context) &&
+          !sameAudio(match.candidate, record.candidate) &&
+          Math.abs(match.candidate.durationMs - record.candidate.durationMs) <= this.durationToleranceMs)
+        match.ambiguityUnknown = true
+    }
+    this.alternatives.delete(key)
+    this.audio.delete(key)
+    this.log('correlation.evidence.discarded', {url: record.candidate.url})
+  }
+
   private enforceLimit() {
+    while (this.alternatives.size > this.maxRecords) {
+      const oldest = this.getOldest(this.alternatives)
+      if (!oldest) break
+      this.discardAlternative(oldest.key, this.alternatives.get(oldest.key)!)
+    }
     while (this.players.size + this.audio.size + this.readyCandidates.size > this.maxRecords) {
       const oldest = [this.players, this.audio, this.readyCandidates]
         .map((records) => ({records, oldest: this.getOldest<{createdAt: number}>(records)}))
@@ -463,6 +520,8 @@ export class AudioCorrelationStore {
 
   private serialize(): PersistedCorrelationState {
     return {
+      incompleteContexts: [...this.incompleteContexts.values()],
+      evidenceOverflow: this.evidenceOverflow,
       connected: [...this.connected.values()],
       alternatives: [...this.alternatives.values()],
       matches: [...this.readyCandidates.values()].map((record) => ({
