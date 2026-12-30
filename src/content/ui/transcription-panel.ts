@@ -351,7 +351,7 @@ export function injectVoiceActions(
       render()
     },
     setLanguage(value: string) {
-      language = value
+      if (!prepared && state.transcription.status === 'idle') language = value
     },
     hide() {
       attempt++

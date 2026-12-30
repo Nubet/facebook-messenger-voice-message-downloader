@@ -1,5 +1,5 @@
 import {useSyncExternalStore} from 'react'
-import {PopupTranscription} from './PopupTranscription'
+import {TranscriptionSettings} from '../ui/ModelSettings'
 import {DiagnosticsPanel} from './DiagnosticsPanel'
 import {DIAGNOSTICS_AVAILABLE} from '../shared/diagnostics'
 import {getPopupSnapshot, setDownloadFormat, setEnabled, subscribeToPopupState} from './popup-state'
@@ -39,24 +39,26 @@ function PopupContent() {
         />
       </label>
 
-      {DIAGNOSTICS_AVAILABLE && <DiagnosticsPanel />}
-
       <label className="select_row">
         <span>
           <strong>Download format</strong>
-          <small>WAV / OGG</small>
         </span>
         <select
           value={snapshot.downloadFormat}
           disabled={snapshot.status === 'loading'}
           onChange={(event) => void setDownloadFormat(event.target.value as 'original' | 'wav')}
         >
-          <option value="original">OGG</option>
+          <option value="original">Original (OGG)</option>
           <option value="wav">WAV</option>
         </select>
       </label>
 
-      <PopupTranscription />
+      <TranscriptionSettings />
+
+      {DIAGNOSTICS_AVAILABLE && <details className="diagnostics_details">
+        <summary>Development diagnostics</summary>
+        <DiagnosticsPanel />
+      </details>}
 
       {snapshot.errorMessage ? (
         <p className="error_message" role="alert">

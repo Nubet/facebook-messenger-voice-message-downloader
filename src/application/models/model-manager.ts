@@ -1,4 +1,4 @@
-import {MODELS} from '../../domain/models/catalog'
+import {MODELS, LANGUAGE_MODELS, SPEECH_MODEL} from '../../domain/models/catalog'
 import type {ModelRepository} from '../../domain/models/model-repository'
 import type {ModelTask} from '../../domain/models/model-task'
 import type {ModelLock} from './model-lock'
@@ -75,6 +75,11 @@ export class ModelManager {
   async remove(id: string) {
     if (this.busy) throw new Error('Wait for the current model download to finish, or cancel it.')
     await this.lock.run(id, async () => {
+      if (id === SPEECH_MODEL.id) {
+        const installed = await this.repository.list()
+        if (installed.some((item) => LANGUAGE_MODELS.some((model) => model.id === item.id)))
+          throw new Error('Remove downloaded languages before removing shared speech files.')
+      }
       await this.repository.remove(id)
     })
     await this.changed()

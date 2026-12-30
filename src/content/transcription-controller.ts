@@ -107,11 +107,13 @@ export class ContentTranscriptionController {
         if (this.active?.id === playerId) this.cancel()
       },
     })
-    void transcriptionSettings
-      .getLanguage()
-      .then((language) => ui.setLanguage(language))
-      .catch(() => {})
+    const refreshLanguage = () => {
+      void transcriptionSettings.getLanguage().then((language) => ui.setLanguage(language)).catch(() => {})
+    }
+    refreshLanguage()
+    const unsubscribeLanguage = transcriptionSettings.subscribe(refreshLanguage)
     return () => {
+      unsubscribeLanguage()
       if (this.active?.id === playerId) this.active.ui = null
       ui.dispose()
     }

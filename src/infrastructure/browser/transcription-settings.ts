@@ -1,6 +1,13 @@
 import {modelForLanguage} from '../../domain/models/catalog'
 const KEY = 'transcriptionLanguage'
 export const transcriptionSettings = {
+  subscribe(listener: () => void) {
+    const changed = (changes: {[key: string]: chrome.storage.StorageChange}, area: string) => {
+      if (area === 'local' && changes[KEY]) listener()
+    }
+    chrome.storage.onChanged.addListener(changed)
+    return () => chrome.storage.onChanged.removeListener(changed)
+  },
   async getLanguage(): Promise<string> {
     return new Promise((resolve, reject) =>
       chrome.storage.local.get(KEY, (values) => {

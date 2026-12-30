@@ -226,7 +226,31 @@ summary:focus-visible {
 }
 .model_manager {
   box-sizing: border-box;
-  max-width: 560px;
+  max-width: 720px;
   margin: 32px auto;
   padding: 24px;
+}
+
+.language_section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e2e6ee; }
+.language_section h2, .download_status h2 { font-size: 16px; margin: 0; }
+.section_heading, .button_group { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.section_heading span, .installed_label { color: #5d687d; font-size: 13px; }
+.language_list { list-style: none; padding: 0; margin: 12px 0 0; }
+.language_list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid #e2e6ee; }
+.language_list li > div { min-width: 0; }
+.language_list strong { display: block; font-size: 14px; font-weight: 600; }
+.language_list small { display: block; margin-top: 5px; font-size: 12px; color: #5d687d; line-height: 1.5; }
+.language_list .model_button { flex-shrink: 0; }
+.language_setting input { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; border: 1px solid #cbd2df; border-radius: 6px; padding: 10px 12px; font: inherit; }
+.download_status { margin-top: 24px; padding: 16px; background: #f5f7fa; border-radius: 10px; }
+.download_status progress { width: 100%; margin-top: 12px; accent-color: #7257c7; }
+.remove_confirmation { max-width: 360px; }
+.remove_confirmation p { margin: 0 0 8px; }
+.remove_confirmation .button_group { justify-content: flex-end; }
+.danger { color: #b42318; border-color: #b42318; }
+.diagnostics_details { margin-top: 16px; font-size: 12px; }
+.diagnostics_details summary, .language_section summary { cursor: pointer; }
+@media (max-width: 480px) {
+  .model_manager { padding: 20px 16px; margin: 0 auto; }
+  .language_list li { flex-wrap: wrap; gap: 8px; }
 }

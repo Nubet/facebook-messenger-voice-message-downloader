@@ -5,6 +5,20 @@ import type {ModelRepository} from '../../domain/models/model-repository'
 import type {ModelTask} from '../../domain/models/model-task'
 
 describe('required model installation', () => {
+  it('keeps speech detection while a downloaded language still depends on it', async () => {
+    let languagesInstalled = true
+    const repository: ModelRepository = {
+      list: async () => languagesInstalled
+        ? [{id: modelForLanguage('pl')!.id, revision: 'test', bytes: 1}] : [],
+      read: vi.fn(), install: vi.fn(), remove: vi.fn(),
+    }
+    const manager = new ModelManager(repository, {run: async (_id, work) => work()}, vi.fn(), async () => {})
+    await expect(manager.remove(SPEECH_MODEL.id)).rejects.toThrow('Remove downloaded languages')
+    expect(repository.remove).not.toHaveBeenCalled()
+    languagesInstalled = false
+    await manager.remove(SPEECH_MODEL.id)
+    expect(repository.remove).toHaveBeenCalledWith(SPEECH_MODEL.id)
+  })
   it('downloads only missing requested files with monotonic combined progress', async () => {
     const language = modelForLanguage('pl')!
     const tasks: ModelTask[] = []
