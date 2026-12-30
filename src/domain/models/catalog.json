@@ -18,11 +18,7 @@
   {
     "id": "en-ru-uk.tzf",
     "name": "English, Russian, Ukrainian",
-    "languages": [
-      "en",
-      "ru",
-      "uk"
-    ],
+    "languages": ["en", "ru", "uk"],
     "path": "models/en-ru-uk.tzf.gz",
     "bytes": 33400935,
     "gitBlob": "b3c9fc7d8f0270eaeae847dfb85d43e81450308f"
@@ -30,11 +26,7 @@
   {
     "id": "en-es-it-pt.tzf",
     "name": "Spanish, Italian, Portuguese",
-    "languages": [
-      "es",
-      "it",
-      "pt"
-    ],
+    "languages": ["es", "it", "pt"],
     "path": "models/en-es-it-pt.tzf.gz",
     "bytes": 32201841,
     "gitBlob": "fa7fd4dd5521159511303a93b307cef17dfbd7b7"
@@ -42,11 +34,7 @@
   {
     "id": "uz.tzf",
     "name": "Uzbek",
-    "languages": [
-      "uz-Latn",
-      "uz-Latin-Russian",
-      "uz-Cyrl"
-    ],
+    "languages": ["uz-Latn", "uz-Latin-Russian", "uz-Cyrl"],
     "path": "models/uz.tzf.gz",
     "bytes": 34192850,
     "gitBlob": "c401f86636f691edb358866ac1deafed68cc812f"
@@ -54,9 +42,7 @@
   {
     "id": "fa.tzf",
     "name": "Persian",
-    "languages": [
-      "fa"
-    ],
+    "languages": ["fa"],
     "path": "models/fa.tzf.gz",
     "bytes": 35815700,
     "gitBlob": "548616f1c77cf1bc24e23b851b1d4f83310f2871"
@@ -64,9 +50,7 @@
   {
     "id": "en-km.tzf",
     "name": "Khmer",
-    "languages": [
-      "km"
-    ],
+    "languages": ["km"],
     "path": "models/en-km.tzf.gz",
     "bytes": 30127841,
     "gitBlob": "d27d2c9df9ecf6fdb60a7a4f5a08e22a402c2264"
@@ -95,10 +79,7 @@
   {
     "id": "id-ms.tzf",
     "name": "Indonesian, Malay",
-    "languages": [
-      "id",
-      "ms"
-    ],
+    "languages": ["id", "ms"],
     "path": "models/id-ms.tzf.gz",
     "bytes": 31307751,
     "gitBlob": "e62b09365ba24bfeb475a8704dd6c37104669bf6"
@@ -106,10 +87,7 @@
   {
     "id": "fr-de.tzf",
     "name": "French, German",
-    "languages": [
-      "fr",
-      "de"
-    ],
+    "languages": ["fr", "de"],
     "path": "models/fr-de.tzf.gz",
     "bytes": 32274593,
     "gitBlob": "12ade73014b8d33d2b7b12fa23b8e8fd5e9180e0"
@@ -117,10 +95,7 @@
   {
     "id": "zh.tzf",
     "name": "Chinese (Simplified, Traditional)",
-    "languages": [
-      "zh-Hans",
-      "zh-Hant"
-    ],
+    "languages": ["zh-Hans", "zh-Hant"],
     "path": "models/zh.tzf.gz",
     "bytes": 37248441,
     "gitBlob": "ba43ae0609a817720c61a403bf7f7dd3039740b4"
@@ -128,10 +103,7 @@
   {
     "id": "tr-az.tzf",
     "name": "Turkish, Azerbaijani",
-    "languages": [
-      "tr",
-      "az"
-    ],
+    "languages": ["tr", "az"],
     "path": "models/tr-az.tzf.gz",
     "bytes": 31313514,
     "gitBlob": "1aaa2c366bd33dc6d269f126d5704a2b4aecc2c7"
@@ -139,13 +111,7 @@
   {
     "id": "hi-mr-ur.tzf",
     "name": "Hindi, Marathi, Urdu",
-    "languages": [
-      "hi",
-      "hi-Deva",
-      "mr",
-      "mr-Deva",
-      "ur"
-    ],
+    "languages": ["hi", "hi-Deva", "mr", "mr-Deva", "ur"],
     "path": "models/hi-mr-ur.tzf.gz",
     "bytes": 31845599,
     "gitBlob": "27176a4e7ca0cb5f1b4fe709a5c60c257c372aeb"
@@ -153,11 +119,7 @@
   {
     "id": "pl-cs-sk.tzf",
     "name": "Polish, Czech, Slovak",
-    "languages": [
-      "pl",
-      "cs",
-      "sk"
-    ],
+    "languages": ["pl", "cs", "sk"],
     "path": "models/pl-cs-sk.tzf.gz",
     "bytes": 31813790,
     "gitBlob": "793fdfaa21522e330f0e2d62b8bd8154be4d40df"
@@ -165,15 +127,7 @@
   {
     "id": "bg-sr-hr-bs-sl-mk.tzf",
     "name": "Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian",
-    "languages": [
-      "bg",
-      "sr",
-      "sr_latn",
-      "hr",
-      "bs",
-      "sl",
-      "mk"
-    ],
+    "languages": ["bg", "sr", "sr_latn", "hr", "bs", "sl", "mk"],
     "path": "models/bg-sr-hr-bs-sl-mk.tzf.gz",
     "bytes": 36792926,
     "gitBlob": "b9ac452fb4267758da0232cb4420d6fa2fa7e804"
@@ -181,9 +135,7 @@
   {
     "id": "ko.tzf",
     "name": "Korean",
-    "languages": [
-      "ko"
-    ],
+    "languages": ["ko"],
     "path": "models/ko.tzf.gz",
     "bytes": 37771646,
     "gitBlob": "f9bdfb76ffc02fc10a2ae16b1b759f62f5679b08"
@@ -191,9 +143,7 @@
   {
     "id": "vi.tzf",
     "name": "Vietnamese",
-    "languages": [
-      "vi"
-    ],
+    "languages": ["vi"],
     "path": "models/vi.tzf.gz",
     "bytes": 36794081,
     "gitBlob": "eeb9ddeb0ea627bf6e808eb1381d3c5a2d6fd790"
@@ -201,15 +151,7 @@
   {
     "id": "nl-sv-no-da-is-af.tzf",
     "name": "Dutch, Swedish, Norwegian, Danish, Icelandic, Afrikaans",
-    "languages": [
-      "nl",
-      "sv",
-      "no-Bokmål",
-      "no-Nynorsk",
-      "da",
-      "is",
-      "af"
-    ],
+    "languages": ["nl", "sv", "no-Bokmål", "no-Nynorsk", "da", "is", "af"],
     "path": "models/nl-sv-no-da-is-af.tzf.gz",
     "bytes": 38278216,
     "gitBlob": "3899856af968762647f00c6d296a93497e87b93b"
@@ -217,11 +159,7 @@
   {
     "id": "ja.tzf",
     "name": "Japanese (Standard, Hiragana, Katakana)",
-    "languages": [
-      "ja",
-      "ja-Hira",
-      "ja-Kana"
-    ],
+    "languages": ["ja", "ja-Hira", "ja-Kana"],
     "path": "models/ja.tzf.gz",
     "bytes": 38764152,
     "gitBlob": "72c82e4d2acc91d8a00adabec8f50d2e7c1266e4"
@@ -229,9 +167,7 @@
   {
     "id": "he.tzf",
     "name": "Hebrew",
-    "languages": [
-      "he"
-    ],
+    "languages": ["he"],
     "path": "models/he.tzf.gz",
     "bytes": 37799563,
     "gitBlob": "31950e1a4d12af7f8964f91aefaf7d0b8449eb45"
@@ -239,10 +175,7 @@
   {
     "id": "kk-ky.tzf",
     "name": "Kazakh, Kyrgyz",
-    "languages": [
-      "kk",
-      "ky"
-    ],
+    "languages": ["kk", "ky"],
     "path": "models/kk-ky.tzf.gz",
     "bytes": 37766871,
     "gitBlob": "2c7ee4f5d434a94861f4b47bc2fa406a59605ee1"
@@ -250,10 +183,7 @@
   {
     "id": "th-lo.tzf",
     "name": "Thai, Lao",
-    "languages": [
-      "th",
-      "lo"
-    ],
+    "languages": ["th", "lo"],
     "path": "models/th-lo.tzf.gz",
     "bytes": 36804890,
     "gitBlob": "63c26a1290c918b402e7cb198f3a9e934bc73ff5"
@@ -261,9 +191,7 @@
   {
     "id": "my.tzf",
     "name": "Burmese",
-    "languages": [
-      "my"
-    ],
+    "languages": ["my"],
     "path": "models/my.tzf.gz",
     "bytes": 35838550,
     "gitBlob": "43675ed1906ef782fd3e6638925d9512b7a50d9a"
@@ -271,14 +199,7 @@
   {
     "id": "gu-bn-pa-si-or-as.tzf",
     "name": "Gujarati, Bengali, Punjabi, Sinhala, Odia, Assamese",
-    "languages": [
-      "gu",
-      "bn",
-      "pa",
-      "si",
-      "or",
-      "as"
-    ],
+    "languages": ["gu", "bn", "pa", "si", "or", "as"],
     "path": "models/gu-bn-pa-si-or-as.tzf.gz",
     "bytes": 38290793,
     "gitBlob": "55dd275c1bdfaf5ed1d01f5681bac8d145a0c1f2"
@@ -286,12 +207,7 @@
   {
     "id": "ta-te-kn-ml.tzf",
     "name": "Tamil, Telugu, Kannada, Malayalam",
-    "languages": [
-      "ta",
-      "te",
-      "kn",
-      "ml"
-    ],
+    "languages": ["ta", "te", "kn", "ml"],
     "path": "models/ta-te-kn-ml.tzf.gz",
     "bytes": 38749394,
     "gitBlob": "023013fca051f4992c716fc187a42eb3ffd15deb"
@@ -299,11 +215,7 @@
   {
     "id": "hu-fi-et.tzf",
     "name": "Hungarian, Finnish, Estonian",
-    "languages": [
-      "hu",
-      "fi",
-      "et"
-    ],
+    "languages": ["hu", "fi", "et"],
     "path": "models/hu-fi-et.tzf.gz",
     "bytes": 37774766,
     "gitBlob": "06470ed242f8447ce4fbd9ff5474ab6a1bc18161"
@@ -311,10 +223,7 @@
   {
     "id": "ro-sq.tzf",
     "name": "Romanian, Albanian",
-    "languages": [
-      "ro",
-      "sq"
-    ],
+    "languages": ["ro", "sq"],
     "path": "models/ro-sq.tzf.gz",
     "bytes": 36809390,
     "gitBlob": "46092b338d97dc2892daa5025f33ea5ce5cccf6c"
@@ -322,9 +231,7 @@
   {
     "id": "el.tzf",
     "name": "Greek",
-    "languages": [
-      "el"
-    ],
+    "languages": ["el"],
     "path": "models/el.tzf.gz",
     "bytes": 35845004,
     "gitBlob": "5818dac493899ecc51719473660717419e3ff072"
@@ -332,10 +239,7 @@
   {
     "id": "ka-hy.tzf",
     "name": "Georgian, Armenian",
-    "languages": [
-      "ka",
-      "hy"
-    ],
+    "languages": ["ka", "hy"],
     "path": "models/ka-hy.tzf.gz",
     "bytes": 36813389,
     "gitBlob": "912d07579523bce90740b97f6c34507873ecd3dd"
@@ -343,9 +247,7 @@
   {
     "id": "yue.tzf",
     "name": "Cantonese",
-    "languages": [
-      "yue"
-    ],
+    "languages": ["yue"],
     "path": "models/yue.tzf.gz",
     "bytes": 39728127,
     "gitBlob": "072482a3ba57013df0d1028769ff7af8dfa1e42d"
@@ -353,10 +255,7 @@
   {
     "id": "lt-lv.tzf",
     "name": "Lithuanian, Latvian",
-    "languages": [
-      "lt",
-      "lv"
-    ],
+    "languages": ["lt", "lv"],
     "path": "models/lt-lv.tzf.gz",
     "bytes": 36807639,
     "gitBlob": "86b59bf69fd4cba0d93dbf651f8c6f20320f57d8"
@@ -364,10 +263,7 @@
   {
     "id": "ku.tzf",
     "name": "Kurdish (Kurmanji, Sorani)",
-    "languages": [
-      "ku-Kurmanji",
-      "ku-Sorani"
-    ],
+    "languages": ["ku-Kurmanji", "ku-Sorani"],
     "path": "models/ku.tzf.gz",
     "bytes": 36787172,
     "gitBlob": "de6b8d4792a4e1aaaba0ccf8cc228ff0fa72f65a"
@@ -375,10 +271,7 @@
   {
     "id": "tt-ba.tzf",
     "name": "Tatar, Bashkir",
-    "languages": [
-      "tt",
-      "ba"
-    ],
+    "languages": ["tt", "ba"],
     "path": "models/tt-ba.tzf.gz",
     "bytes": 37754690,
     "gitBlob": "a1416247f9cfb009222f5ae4fe6ee2463b132fdb"
@@ -386,9 +279,7 @@
   {
     "id": "mn.tzf",
     "name": "Mongolian",
-    "languages": [
-      "mn"
-    ],
+    "languages": ["mn"],
     "path": "models/mn.tzf.gz",
     "bytes": 36715471,
     "gitBlob": "a41a44c3da359041fa0ba9e0a9220cd4bd11a799"
@@ -396,9 +287,7 @@
   {
     "id": "tg.tzf",
     "name": "Tajik",
-    "languages": [
-      "tg"
-    ],
+    "languages": ["tg"],
     "path": "models/tg.tzf.gz",
     "bytes": 36742404,
     "gitBlob": "4890e8659d226ac50c34392eb592f522c1387aa7"
@@ -406,9 +295,7 @@
   {
     "id": "tk.tzf",
     "name": "Turkmen",
-    "languages": [
-      "tk"
-    ],
+    "languages": ["tk"],
     "path": "models/tk.tzf.gz",
     "bytes": 36778359,
     "gitBlob": "4747052681da3087fc354083ac8924fad98e2e24"
@@ -416,9 +303,7 @@
   {
     "id": "am.tzf",
     "name": "Amharic",
-    "languages": [
-      "am"
-    ],
+    "languages": ["am"],
     "path": "models/am.tzf.gz",
     "bytes": 36730123,
     "gitBlob": "16a7dd25be899759c681947841406842d7687f32"
@@ -426,9 +311,7 @@
   {
     "id": "be.tzf",
     "name": "Belarusian",
-    "languages": [
-      "be"
-    ],
+    "languages": ["be"],
     "path": "models/be.tzf.gz",
     "bytes": 36771925,
     "gitBlob": "4511fad2161cfce94c09f848f9a7ce9930f0c2af"
@@ -436,9 +319,7 @@
   {
     "id": "bn.tzf",
     "name": "Bengali",
-    "languages": [
-      "bn"
-    ],
+    "languages": ["bn"],
     "path": "models/bn.tzf.gz",
     "bytes": 35834382,
     "gitBlob": "ee34ebaeaf5d2688142e9a1fb9daab21744f19a0"

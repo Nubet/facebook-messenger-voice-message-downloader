@@ -2,46 +2,90 @@ import {TranscriptionService} from '../application/transcription/transcription-s
 import {ModelManager} from '../application/models/model-manager'
 import {IndexedDbModelRepository} from '../infrastructure/models/indexeddb-model-repository'
 import {TinyAsrEngine} from '../infrastructure/tinyasr/tinyasr-engine'
+import {BrowserModelLock} from '../infrastructure/browser/browser-model-lock'
 import {prepareTranscriptionAudio, readAudio} from '../infrastructure/audio/audio-reader'
-import {INITIAL_RUNTIME, type RuntimeCommand, type RuntimeSnapshot} from '../messaging/transcription-messages'
+import {
+  INITIAL_RUNTIME,
+  type RuntimeCommand,
+  type RuntimeSnapshot,
+} from '../messaging/transcription-messages'
 
 export class RuntimeController {
   private snapshot: RuntimeSnapshot = INITIAL_RUNTIME
   private listeners = new Set<(snapshot: RuntimeSnapshot) => void>()
   private repository = new IndexedDbModelRepository()
-  private service = new TranscriptionService(this.repository, new TinyAsrEngine(), transcription => this.update({transcription}))
-  private manager = new ModelManager(this.repository, modelTask => this.update({modelTask}), () => this.refreshModels())
+  private service = new TranscriptionService(
+    this.repository,
+    new TinyAsrEngine(),
+    (transcription) => this.update({transcription})
+  )
+  private manager = new ModelManager(
+    this.repository,
+    new BrowserModelLock(),
+    (modelTask) => this.update({modelTask}),
+    () => this.refreshModels()
+  )
   private preparing: AbortController | null = null
   private generation = 0
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private changes = new BroadcastChannel('voice-model-changes')
+  private disposed = false
 
   constructor() {
-    this.changes.onmessage = () => {void this.refreshModels(false)}
-    void this.refreshModels().catch(() => this.update({modelTask: {status: 'error', message: 'Could not open local model storage.'}}))
+    this.changes.onmessage = () => {
+      void this.refreshModels(false).catch(() =>
+        this.update({modelTask: {status: 'error', message: 'Could not refresh local models.'}})
+      )
+    }
+    void this.refreshModels().catch(() =>
+      this.update({modelTask: {status: 'error', message: 'Could not open local model storage.'}})
+    )
   }
   getSnapshot = () => this.snapshot
   subscribe = (listener: (snapshot: RuntimeSnapshot) => void) => {
     this.listeners.add(listener)
     listener(this.snapshot)
-    return () => {this.listeners.delete(listener)}
+    return () => {
+      this.listeners.delete(listener)
+    }
   }
   private update(patch: Partial<RuntimeSnapshot>) {
+    if (this.disposed) return
     this.snapshot = {...this.snapshot, ...patch}
-    this.listeners.forEach(listener => listener(this.snapshot))
-    if (patch.transcription && ['done', 'error', 'model-required', 'language-required'].includes(patch.transcription.status)) {
+    this.listeners.forEach((listener) => listener(this.snapshot))
+    if (patch.transcription && this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+    if (
+      patch.transcription &&
+      ['done', 'error', 'model-required', 'language-required'].includes(patch.transcription.status)
+    ) {
       if (this.idleTimer) clearTimeout(this.idleTimer)
       // Pending setup retains audio briefly; no audio or transcript is written to disk.
-      this.idleTimer = setTimeout(() => {this.service.release()}, 10 * 60_000)
+      this.idleTimer = setTimeout(() => {
+        this.service.forgetAudio()
+        if (this.snapshot.transcription.status !== 'done')
+          this.update({
+            transcription: {
+              status: 'error',
+              message: 'Audio expired from memory. Select Retry to read the voice message again.',
+            },
+          })
+      }, 10 * 60_000)
     }
   }
   private async refreshModels(broadcast = true) {
-    this.update({installed: await this.repository.list()})
+    const installed = await this.repository.list()
+    if (this.disposed) return
+    this.update({installed, modelsLoaded: true})
     if (broadcast) this.changes.postMessage('changed')
   }
   async command(command: RuntimeCommand): Promise<void> {
     switch (command.type) {
-      case 'snapshot': await this.refreshModels(false); return
+      case 'snapshot':
+        await this.refreshModels(false)
+        return
       case 'prepare': {
         this.preparing?.abort()
         this.service.release()
@@ -52,36 +96,71 @@ export class RuntimeController {
         // Return immediately so a separate cancel command can interrupt the work.
         void (async () => {
           try {
-            const bytes = typeof command.audio === 'string' ? await readAudio(command.audio, abort.signal) : command.audio
+            const bytes =
+              typeof command.audio === 'string'
+                ? await readAudio(command.audio, abort.signal)
+                : command.audio
             const pcm = await prepareTranscriptionAudio(bytes)
             if (generation !== this.generation || abort.signal.aborted) return
             this.service.setAudio(pcm)
             await this.service.run(command.language)
           } catch (error) {
-            if (!abort.signal.aborted) this.update({transcription: {status: 'error', message: error instanceof Error ? error.message : 'Could not read this voice message.'}})
+            if (!abort.signal.aborted)
+              this.update({
+                transcription: {
+                  status: 'error',
+                  message:
+                    error instanceof Error ? error.message : 'Could not read this voice message.',
+                },
+              })
           }
         })()
         return
       }
-      case 'run': void this.service.run(command.language); return
-      case 'release': case 'cancel':
-        this.generation++; this.preparing?.abort(); this.service.release()
+      case 'run':
+        void this.service.run(command.language)
+        return
+      case 'release':
+      case 'cancel':
+        this.generation++
+        this.preparing?.abort()
+        this.service.release()
         if (this.idleTimer) clearTimeout(this.idleTimer)
         return
       case 'install': {
         const generation = this.generation
-        void this.manager.install(command.ids).then(installed => {
-          if (installed && command.resume && generation === this.generation) void this.service.resume()
-        }).catch(error => this.update({modelTask: {status: 'error', message: error instanceof Error ? error.message : 'Model download failed.'}}))
+        void this.manager
+          .install(command.ids)
+          .then((installed) => {
+            if (installed && command.resume && generation === this.generation)
+              void this.service.resume()
+          })
+          .catch((error) =>
+            this.update({
+              modelTask: {
+                status: 'error',
+                message: error instanceof Error ? error.message : 'Model download failed.',
+              },
+            })
+          )
         return
       }
-      case 'cancel-install': this.manager.cancel(); return
-      case 'remove': await this.manager.remove(command.id); return
+      case 'cancel-install':
+        this.manager.cancel()
+        return
+      case 'remove':
+        await this.manager.remove(command.id)
+        return
     }
   }
   dispose() {
-    this.generation++; this.preparing?.abort(); this.service.release(); this.manager.cancel()
+    this.disposed = true
+    this.generation++
+    this.preparing?.abort()
+    this.service.release()
+    this.manager.cancel()
     if (this.idleTimer) clearTimeout(this.idleTimer)
-    this.changes.close(); this.listeners.clear()
+    this.changes.close()
+    this.listeners.clear()
   }
 }

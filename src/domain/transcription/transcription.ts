@@ -10,6 +10,12 @@ export type TranscriptionState =
 
 export interface TranscriptionEngine {
   detect(audio: Float32Array, model: ArrayBuffer, signal: AbortSignal): Promise<Detection>
-  transcribe(audio: Float32Array, language: string, model: ArrayBuffer, vad: ArrayBuffer,
-    signal: AbortSignal, progress: (value: number) => void): Promise<Transcript>
+  transcribe(
+    audio: Float32Array,
+    language: string,
+    model: ArrayBuffer,
+    vad: ArrayBuffer,
+    signal: AbortSignal,
+    progress: (value: number) => void
+  ): Promise<Transcript>
 }

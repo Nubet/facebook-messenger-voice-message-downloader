@@ -1,4 +1,5 @@
 import {NetworkAudioSource} from './media/network-audio-source'
+import {registerTranscriptionHosts} from './transcription-hosts'
 import {browserMessaging} from '../infrastructure/browser/browser-messaging'
 import {browserStorage} from '../infrastructure/browser/browser-storage'
 import {browserCorrelationStorage} from '../infrastructure/browser/browser-correlation-storage'
@@ -6,15 +7,12 @@ import {browserDownloads} from '../infrastructure/browser/browser-downloads'
 import {isAllowedDownloadUrl, getDownloadFilename} from '../domain/download/download-policy'
 import {AudioCorrelationStore} from './audio/audio-correlation-store'
 import type {ExecutionContext} from '../domain/audio/execution-context'
-import {
-  diagnosticError,
-  diagnosticInfo,
-  setDiagnosticsEnabled,
-} from '../shared/diagnostics'
+import {diagnosticError, diagnosticInfo, setDiagnosticsEnabled} from '../shared/diagnostics'
 
 const correlationStore = new AudioCorrelationStore({
   persistence: browserCorrelationStorage,
 })
+registerTranscriptionHosts()
 
 const networkAudioSource = new NetworkAudioSource((candidate) => {
   if (candidate.context.tabId === null) return
@@ -23,13 +21,36 @@ const networkAudioSource = new NetworkAudioSource((candidate) => {
 })
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
-  if (!message || typeof message !== 'object' || !('type' in message) || message.type !== 'audio.resolve' ||
-    !('playerId' in message) || typeof message.playerId !== 'string' || sender.tab?.id === undefined) return
-  if (!sender.url || !['https://www.facebook.com', 'https://www.messenger.com'].includes(new URL(sender.url).origin)) return
-  const context: ExecutionContext = {tabId: sender.tab.id, frameId: sender.frameId ?? 0, documentId: sender.documentId}
-  void correlationStore.getCandidate(message.playerId, context).then(candidate => {
-    respond(candidate && isAllowedDownloadUrl(candidate.url) ? {candidate} : {error: 'Audio is not ready yet. Play the voice message briefly, then try again.'})
-  }).catch(() => respond({error: 'Could not locate this voice message.'}))
+  if (
+    !message ||
+    typeof message !== 'object' ||
+    !('type' in message) ||
+    message.type !== 'audio.resolve' ||
+    !('playerId' in message) ||
+    typeof message.playerId !== 'string' ||
+    sender.tab?.id === undefined
+  )
+    return
+  if (
+    !sender.url ||
+    !['https://www.facebook.com', 'https://www.messenger.com'].includes(new URL(sender.url).origin)
+  )
+    return
+  const context: ExecutionContext = {
+    tabId: sender.tab.id,
+    frameId: sender.frameId ?? 0,
+    documentId: sender.documentId,
+  }
+  void correlationStore
+    .getCandidate(message.playerId, context, true)
+    .then((candidate) => {
+      respond(
+        candidate && isAllowedDownloadUrl(candidate.url)
+          ? {candidate}
+          : {error: 'Audio is not ready yet. Play the voice message briefly, then try again.'}
+      )
+    })
+    .catch(() => respond({error: 'Could not locate this voice message.'}))
   return true
 })
 
@@ -61,7 +82,7 @@ browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => 
   )
 })
 
-  browserMessaging.subscribeToDownloadRequests((request, sender) => {
+browserMessaging.subscribeToDownloadRequests((request, sender) => {
   return handleDownloadRequest(
     request.playerId,
     request.downloadFormat,
@@ -73,7 +94,7 @@ async function handleDownloadRequest(
   playerId: string,
   downloadFormat: 'original' | 'wav',
   context: ExecutionContext
-) : Promise<import('../messaging/download-messages').DownloadResult> {
+): Promise<import('../messaging/download-messages').DownloadResult> {
   const operationId = `download-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   diagnosticInfo('download.requested', {operationId, playerId, downloadFormat, context})
 
@@ -96,9 +117,7 @@ async function handleDownloadRequest(
     return {success: false, error: 'Audio URL is not allowed.'}
   }
 
-  const filename = getDownloadFilename(
-    downloadFormat === 'wav' ? 'audio/wav' : candidate.mimeType
-  )
+  const filename = getDownloadFilename(downloadFormat === 'wav' ? 'audio/wav' : candidate.mimeType)
 
   if (downloadFormat === 'wav') {
     if (context.tabId === null) return {success: false, error: 'Active tab not found.'}

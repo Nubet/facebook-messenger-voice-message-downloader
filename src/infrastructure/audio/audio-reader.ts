@@ -15,7 +15,8 @@ export async function readAudio(url: string, signal?: AbortSignal): Promise<Arra
       const {done, value} = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > MAX_AUDIO_BYTES) throw new Error('This audio file is too large to process locally.')
+      if (size > MAX_AUDIO_BYTES)
+        throw new Error('This audio file is too large to process locally.')
       chunks.push(value)
     }
   } finally {
@@ -31,13 +32,19 @@ export async function decodeAudio(bytes: ArrayBuffer): Promise<AudioBuffer> {
   return context.decodeAudioData(bytes.slice(0))
 }
 
-export async function prepareTranscriptionAudio(bytes: ArrayBuffer): Promise<Float32Array<ArrayBuffer>> {
+export async function prepareTranscriptionAudio(
+  bytes: ArrayBuffer
+): Promise<Float32Array<ArrayBuffer>> {
   const audio = await decodeAudio(bytes)
   if (audio.duration > MAX_TRANSCRIPTION_SECONDS) {
     throw new Error('Transcription supports voice messages up to 10 minutes.')
   }
   if (!audio.length) throw new Error('This voice message is empty.')
-  const context = new OfflineAudioContext(1, Math.ceil(audio.duration * TRANSCRIPTION_SAMPLE_RATE), TRANSCRIPTION_SAMPLE_RATE)
+  const context = new OfflineAudioContext(
+    1,
+    Math.ceil(audio.duration * TRANSCRIPTION_SAMPLE_RATE),
+    TRANSCRIPTION_SAMPLE_RATE
+  )
   const source = context.createBufferSource()
   source.buffer = audio
   source.connect(context.destination)

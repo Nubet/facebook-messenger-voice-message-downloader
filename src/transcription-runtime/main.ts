@@ -2,21 +2,44 @@ import {RuntimeController} from './runtime-controller'
 import {isRuntimeCommand} from '../messaging/transcription-messages'
 
 const allowedParents = ['https://www.facebook.com', 'https://www.messenger.com']
-const token = location.hash.slice(1)
+const authorization = new Promise<string>((resolve, reject) => {
+  chrome.runtime.sendMessage({type: 'transcription.host-claim'}, (response?: {token?: string}) => {
+    if (chrome.runtime.lastError || !response?.token)
+      reject(new Error('Unauthorized transcription host.'))
+    else resolve(response.token)
+  })
+})
+// An externally embedded frame without a registered content script cannot accept commands.
+void authorization.catch(() => {})
 const controller = new RuntimeController()
-function connect(event: MessageEvent<unknown>) {
-  if (event.source !== parent || !allowedParents.includes(event.origin) || event.data !== token || event.ports.length !== 1) return
+async function connect(event: MessageEvent<unknown>) {
+  if (event.source !== parent || !allowedParents.includes(event.origin) || event.ports.length !== 1)
+    return
+  const token = await authorization.catch(() => null)
+  if (!token || event.data !== token) return
   window.removeEventListener('message', connect)
   const port = event.ports[0]
-  controller.subscribe(snapshot => port.postMessage({kind: 'snapshot', snapshot}))
+  controller.subscribe((snapshot) => port.postMessage({kind: 'snapshot', snapshot}))
   port.onmessage = (message: MessageEvent<unknown>) => {
     const envelope = message.data
-    if (!envelope || typeof envelope !== 'object' || !('id' in envelope) || !('command' in envelope) || !isRuntimeCommand(envelope.command)) return
+    if (
+      !envelope ||
+      typeof envelope !== 'object' ||
+      !('id' in envelope) ||
+      !('command' in envelope) ||
+      !isRuntimeCommand(envelope.command)
+    )
+      return
     const id = envelope.id
     if (typeof id !== 'string') return
     void controller.command(envelope.command).then(
       () => port.postMessage({kind: 'response', id}),
-      error => port.postMessage({kind: 'response', id, error: error instanceof Error ? error.message : 'Operation failed.'})
+      (error) =>
+        port.postMessage({
+          kind: 'response',
+          id,
+          error: error instanceof Error ? error.message : 'Operation failed.',
+        })
     )
   }
   port.start()

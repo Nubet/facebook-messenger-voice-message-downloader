@@ -17,6 +17,18 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
+  it('rejects ambiguous duration matches for transcription', async () => {
+    const store = new AudioCorrelationStore()
+    await store.registerPlayer('first', 4000, context)
+    await store.registerAudio(createCandidate())
+    await store.registerPlayer('second', 4200, context)
+    await store.registerAudio(
+      createCandidate({url: 'https://video.fbcdn.net/second.mp4', durationMs: 4200})
+    )
+    expect(await store.getCandidate('first', context, true)).toBeNull()
+    expect(await store.getCandidate('second', context, true)).toBeNull()
+    expect(await store.getCandidate('first', context)).not.toBeNull()
+  })
   it('matches an audio candidate to a registered player', async () => {
     const store = new AudioCorrelationStore()
     const candidate = createCandidate()
@@ -34,9 +46,7 @@ describe('audio correlation store', () => {
     const otherContext = {...context, documentId: 'doc-2'}
 
     await store.registerPlayer('player-1', 4_000, context)
-    const match = await store.registerAudio(
-      createCandidate({context: otherContext})
-    )
+    const match = await store.registerAudio(createCandidate({context: otherContext}))
 
     expect(match).toBeNull()
   })

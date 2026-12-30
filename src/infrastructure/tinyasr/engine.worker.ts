@@ -4,14 +4,23 @@ import type {Detection, Transcript} from '../../domain/transcription/transcripti
 type WasmApi = {memory: WebAssembly.Memory} & Record<string, (...args: number[]) => number>
 type Request =
   | {kind: 'detect'; wasm: ArrayBuffer; audio: Float32Array; model: ArrayBuffer}
-  | {kind: 'transcribe'; wasm: ArrayBuffer; audio: Float32Array; model: ArrayBuffer; vad: ArrayBuffer; language: string}
+  | {
+      kind: 'transcribe'
+      wasm: ArrayBuffer
+      audio: Float32Array
+      model: ArrayBuffer
+      vad: ArrayBuffer
+      language: string
+    }
 type Word = {text: string; join?: boolean}
 
 const scope = self as unknown as DedicatedWorkerGlobalScope
 scope.onmessage = async (event: MessageEvent<Request>) => {
   try {
     const request = event.data
-    const {instance} = await WebAssembly.instantiate(request.wasm, {env: {now: () => performance.now() / 1000}})
+    const {instance} = await WebAssembly.instantiate(request.wasm, {
+      env: {now: () => performance.now() / 1000},
+    })
     // The pinned TinyASR C ABI exports memory plus numeric pointer functions.
     const api = instance.exports as unknown as WasmApi
     const memory = () => new Uint8Array(api.memory.buffer)
@@ -44,8 +53,16 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
         if (rc === 0) {
           const probabilities = new Float32Array(api.memory.buffer, output, count)
           let best = 0
-          for (let index = 1; index < count; index++) if (probabilities[index] > probabilities[best]) best = index
-          const aliases: Record<string, string> = {zh: 'zh-Hans', uz: 'uz-Latn', no: 'no-Bokmål', nn: 'no-Nynorsk', kmr: 'ku-Kurmanji', ckb: 'ku-Sorani'}
+          for (let index = 1; index < count; index++)
+            if (probabilities[index] > probabilities[best]) best = index
+          const aliases: Record<string, string> = {
+            zh: 'zh-Hans',
+            uz: 'uz-Latn',
+            no: 'no-Bokmål',
+            nn: 'no-Nynorsk',
+            kmr: 'ku-Kurmanji',
+            ckb: 'ku-Sorani',
+          }
           const detected = string(api.tinylid_language(handle, best))
           result = {language: aliases[detected] ?? detected, confidence: probabilities[best]}
         }
@@ -53,8 +70,17 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
       scope.postMessage({kind: 'result', result})
       return
     }
-    const model = put(request.model), vad = put(request.vad), error = api.tinyasr_alloc(512)
-    const handle = api.tinyasr_load(model, request.model.byteLength, vad, request.vad.byteLength, error, 512)
+    const model = put(request.model),
+      vad = put(request.vad),
+      error = api.tinyasr_alloc(512)
+    const handle = api.tinyasr_load(
+      model,
+      request.model.byteLength,
+      vad,
+      request.vad.byteLength,
+      error,
+      512
+    )
     api.tinyasr_dealloc(model, request.model.byteLength)
     api.tinyasr_dealloc(vad, request.vad.byteLength)
     if (!handle) throw new Error(string(error) || 'Could not load speech model.')
@@ -66,9 +92,11 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
     const drain = () => {
       for (let pointer; (pointer = api.tinyasr_file_next(file));) {
         const value: unknown = JSON.parse(string(pointer))
-        if (Array.isArray(value)) for (const word of value) {
-          if (typeof word === 'object' && word !== null && typeof word.text === 'string') words.push(word)
-        }
+        if (Array.isArray(value))
+          for (const word of value) {
+            if (typeof word === 'object' && word !== null && typeof word.text === 'string')
+              words.push(word)
+          }
       }
     }
     for (let offset = 0; offset < request.audio.length; offset += 80000) {
@@ -77,19 +105,33 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
       api.tinyasr_file_push(file, samples, chunk.length)
       api.tinyasr_dealloc(samples, chunk.byteLength)
       drain()
-      scope.postMessage({kind: 'progress', value: Math.min(1, api.tinyasr_file_position(file) * 16000 / request.audio.length)})
+      scope.postMessage({
+        kind: 'progress',
+        value: Math.min(1, (api.tinyasr_file_position(file) * 16000) / request.audio.length),
+      })
     }
     api.tinyasr_file_finish(file)
     drain()
     api.tinyasr_file_free(file)
-    const text = words.map((word, index) => (index && !word.join && !word.text.startsWith('\n') ? ' ' : '') + word.text).join('').trim()
-    scope.postMessage({kind: 'result', result: {text, language: request.language} satisfies Transcript})
+    const text = words
+      .map(
+        (word, index) => (index && !word.join && !word.text.startsWith('\n') ? ' ' : '') + word.text
+      )
+      .join('')
+      .trim()
+    scope.postMessage({
+      kind: 'result',
+      result: {text, language: request.language} satisfies Transcript,
+    })
   } catch (error) {
-    scope.postMessage({kind: 'error', message: error instanceof Error ? error.message : 'Local transcription failed.'})
+    scope.postMessage({
+      kind: 'error',
+      message: error instanceof Error ? error.message : 'Local transcription failed.',
+    })
   }
 }
 
-/** Remove silence before language identification; preserve a little context around speech. */
+/** Remove silence before language identification. */
 function speechSamples(audio: Float32Array) {
   const chunks: Float32Array[] = []
   for (let offset = 0; offset < audio.length; offset += 480) {
@@ -100,6 +142,9 @@ function speechSamples(audio: Float32Array) {
   }
   const result = new Float32Array(chunks.reduce((size, chunk) => size + chunk.length, 0))
   let offset = 0
-  for (const chunk of chunks) {result.set(chunk, offset); offset += chunk.length}
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.length
+  }
   return result
 }

@@ -1,8 +1,5 @@
 import type {AudioCandidate} from '../../domain/audio/audio-candidate'
-import {
-  isExecutionContext,
-  type ExecutionContext,
-} from '../../domain/audio/execution-context'
+import {isExecutionContext, type ExecutionContext} from '../../domain/audio/execution-context'
 import type {
   PersistedAudioRecord,
   PersistedCorrelationState,
@@ -51,8 +48,7 @@ export class AudioCorrelationStore {
     this.persistence = options.persistence ?? emptyPersistence
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
     this.maxRecords = options.maxRecords ?? DEFAULT_MAX_RECORDS
-    this.durationToleranceMs =
-      options.durationToleranceMs ?? DEFAULT_DURATION_TOLERANCE_MS
+    this.durationToleranceMs = options.durationToleranceMs ?? DEFAULT_DURATION_TOLERANCE_MS
     this.readyPromise = this.restore()
   }
 
@@ -70,10 +66,10 @@ export class AudioCorrelationStore {
     const match = this.findAudioMatch(durationMs, context)
     if (match) {
       this.audio.delete(match.key)
-      this.readyCandidates.set(
-        this.getPlayerKey(playerId, context),
-        {candidate: match.record.candidate, createdAt: this.now()}
-      )
+      this.readyCandidates.set(this.getPlayerKey(playerId, context), {
+        candidate: match.record.candidate,
+        createdAt: this.now(),
+      })
       await this.persist()
       return {playerId, candidate: match.record.candidate}
     }
@@ -98,10 +94,10 @@ export class AudioCorrelationStore {
     const match = this.findPlayerMatch(candidate)
     if (match) {
       this.players.delete(match.key)
-      this.readyCandidates.set(
-        this.getPlayerKey(match.record.playerId, match.record.context),
-        {candidate, createdAt: this.now()}
-      )
+      this.readyCandidates.set(this.getPlayerKey(match.record.playerId, match.record.context), {
+        candidate,
+        createdAt: this.now(),
+      })
       await this.persist()
       return {playerId: match.record.playerId, candidate}
     }
@@ -113,13 +109,39 @@ export class AudioCorrelationStore {
     return null
   }
 
-  async getCandidate(playerId: string, context: ExecutionContext) {
+  async getCandidate(playerId: string, context: ExecutionContext, requireUnique = false) {
     await this.readyPromise
     this.cleanup()
 
     const key = this.getPlayerKey(playerId, context)
     const readyCandidate = this.readyCandidates.get(key)
     if (!readyCandidate) return null
+
+    if (requireUnique) {
+      const duration = readyCandidate.candidate.durationMs
+      const overlaps = (durationMs: number) =>
+        Math.abs(durationMs - duration) <= this.durationToleranceMs
+      for (const [otherKey, record] of this.players) {
+        if (otherKey !== key && sameContext(record.context, context) && overlaps(record.durationMs))
+          return null
+      }
+      for (const [otherKey, record] of this.readyCandidates) {
+        if (
+          otherKey !== key &&
+          sameContext(record.candidate.context, context) &&
+          overlaps(record.candidate.durationMs)
+        )
+          return null
+      }
+      for (const record of this.audio.values()) {
+        if (
+          record.candidate.url !== readyCandidate.candidate.url &&
+          sameContext(record.candidate.context, context) &&
+          overlaps(record.candidate.durationMs)
+        )
+          return null
+      }
+    }
 
     return readyCandidate.candidate
   }
@@ -236,18 +258,14 @@ export class AudioCorrelationStore {
 
   private async persist() {
     const state = this.serialize()
-    this.saveQueue = this.saveQueue
-      .then(() => this.persistence.save(state))
-      .catch(() => undefined)
+    this.saveQueue = this.saveQueue.then(() => this.persistence.save(state)).catch(() => undefined)
     await this.saveQueue
   }
 
   private serialize(): PersistedCorrelationState {
     return {
       players: [...this.players.values()],
-      audio: [...this.audio.values()].filter(
-        (record) => record.candidate.source !== 'blob'
-      ),
+      audio: [...this.audio.values()].filter((record) => record.candidate.source !== 'blob'),
     }
   }
 

@@ -15,7 +15,8 @@
     "@types/chrome": "^0.0.287",
     "@types/react": "^18.2.64",
     "@types/react-dom": "^18.2.21",
-    "extension": "^4.1.23",
+    "extension": "^4.6.0",
+    "fake-indexeddb": "6.2.9",
     "typescript": "7.0.2",
     "vitest": "5.0.1"
   },

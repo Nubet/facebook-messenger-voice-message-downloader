@@ -2,7 +2,7 @@
 
 # Facebook Messenger Voice Message Downloader
 
-Browser extension for downloading voice messages from Facebook and Messenger directly from the conversation page
+Browser extension for downloading voice messages from Facebook and Messenger and transcribing them locally, directly from the conversation page
 
 The extension detects supported voice-message players and adds a `Download` button next to them. It supports both regular network audio URLs and audio stored in page-owned `Blob` objects
 
@@ -12,10 +12,13 @@ The extension detects supported voice-message players and adds a `Download` butt
 - Adds a download action next to detected voice-message players
 - Supports Facebook and Messenger player layouts through separate DOM adapters
 - Handles network audio and page-owned Blob audio
+- Transcribes voice messages on your device without saving an audio file
+- Downloads language models only after approval and reuses them locally
+- Supports automatic language detection and manual language selection
+- Manages installed models in the popup or a dedicated model manager
 - Keeps audio matching scoped to the current tab, frame, and page document
 - Uses the browser's native download manager for network audio
 - Lets the popup enable or disable processing
-- 
 ## Supported Browsers
 
 The project is configured to build for
@@ -23,14 +26,27 @@ The project is configured to build for
 - Google Chrome
 - Mozilla Firefox
 
+## Local Transcription
+
+Click `Transcribe` next to a voice message. The first use asks to download the required model. With `Auto-detect`, language detection is downloaded first; the detected language pack is a separate, explicit download. You can also choose the audio language manually. The interface stays in English.
+
+Recognition runs in a packaged TinyASR WebAssembly worker. Audio is decoded to mono 16 kHz PCM in memory; no audio file download or upload is needed. Models are pinned to an upstream revision, checked against their exact byte size and Git blob digest, and stored in the extension's IndexedDB. Once installed, models can transcribe already available audio without a network connection.
+
+The popup provides the default audio language, download progress, cancellation and removal of installed models. Its model controls use the active Messenger/Facebook tab as the runtime host, so closing the popup does not stop a download. `Open model manager` opens an independent extension tab, including when Messenger is not open. Keep the owning Messenger tab or model manager open until its download completes; interrupted downloads can be retried.
+
+One transcription runs per Messenger tab. Starting another replaces the previous operation. The panel supports copying text, choosing a different language and cancellation. Uncertain language detection asks for a manual choice. Audio is held temporarily in memory and expires after ten minutes of inactivity. Transcripts are not persisted; hiding the panel or leaving the page clears its result. Voice messages are limited to ten minutes and 64 MiB of encoded audio to bound local resource use.
+
+Chrome and Firefox share the same application logic, IndexedDB repository, worker and interface through Extension.js. Browser-specific manifest fields configure Chrome MV3 and Firefox MV2 CSP and resource declarations. No Chrome-only offscreen API is required.
+
 ## How It Works
 
-The extension has four runtime parts
+The extension has five runtime parts
 
-- Popup: stores the user's enabled or disabled preference
-- Content script: finds voice-message players and injects the Download button
+- Popup: stores preferences and manages local transcription models
+- Content script: finds voice-message players and injects Download and Transcribe actions
 - Main-world interceptor: observes audio Blobs created by page code
 - Background: observes network audio, correlates players with audio candidates, validates URLs, and starts downloads
+- Local transcription host: owns model storage and runs packaged WebAssembly in a worker, independently of popup lifetime
 
 The content script does not download arbitrary URLs. A download is allowed only after an audio candidate has been matched to the selected player and passed the download URL policy
 
@@ -41,15 +57,24 @@ The manifest uses the following permissions
 - `storage`: stores the enabled or disabled preference and short-lived correlation state
 - `activeTab`: supports browser-tab context for the current page
 - `webRequest`: observes eligible audio responses from supported media hosts
-- `downloads`: starts downloads through the browser download manager
+- `downloads`: starts downloads through the browser download manager; transcription does not use this API
+- `https://raw.githubusercontent.com/*`: downloads the explicitly selected, versioned TinyASR model data. Executable JavaScript and WASM are bundled with the extension
 
-Host access is limited to the media hosts used by Facebook, Messenger, and related CDN responses
+Host access is limited to the media hosts used by Facebook, Messenger, related CDN responses, and the model download host
 
 ## Privacy
 
-This extension does not collect any data. It has no analytics, tracking service, remote API, or user account system
+Audio and transcripts are processed locally and are not uploaded. The extension has no analytics, tracking service, transcription API or user account system. Installing a model makes a standard HTTPS request to GitHub's raw file host, which can observe normal request metadata such as your IP address. Audio may still need to be fetched from Facebook's media servers before it is processed.
 
+Models are stored in the browser profile and can be removed from the popup or model manager. Audio and transcripts are never written to extension storage or diagnostic logs.
+
+
+## Validation
+
+Run `npm test` and `npx tsc --noEmit`, followed by `npm run build:chrome` and `npm run build:firefox`. Load the corresponding `dist` directory as an unpacked/temporary extension. After updating the extension, reload the conversation tab.
+
+Check first-use consent, a second message with installed models, manual language selection, uncertain detection, cancellation/retry, popup close/reopen, model removal, multiple tabs and an already loaded message with networking disabled. Both URL-backed and page-owned Blob audio should work. If the source cannot be reliably matched, the panel asks you to play the message briefly and retry rather than selecting another similar recording.
 
 ## License
 
-MIT
+MIT for the extension code. TinyASR and its model files are Apache-2.0; Silero VAD is MIT. Packaged third-party notices and licenses are in `public/vendor/tinyasr/`.

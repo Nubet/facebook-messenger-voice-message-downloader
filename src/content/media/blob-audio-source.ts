@@ -14,6 +14,7 @@ export type AudioCandidateHandler = (candidate: AudioCandidate) => void
 
 export class BlobAudioSource {
   private listening = false
+  private ownedUrls = new Set<string>()
 
   constructor(private readonly onCandidate: AudioCandidateHandler) {}
 
@@ -31,6 +32,8 @@ export class BlobAudioSource {
     this.listening = false
     this.postCaptureState(false)
     window.removeEventListener('message', this.handleMessage)
+    this.ownedUrls.forEach((url) => URL.revokeObjectURL(url))
+    this.ownedUrls.clear()
   }
 
   private postCaptureState(enabled: boolean) {
@@ -52,6 +55,17 @@ export class BlobAudioSource {
       ? URL.createObjectURL(new Blob([message.blobData], {type: message.blobType}))
       : message.blobUrl
 
+    if (message.blobData) {
+      this.ownedUrls.add(url)
+      if (this.ownedUrls.size > 200) {
+        const oldest = this.ownedUrls.values().next().value
+        if (oldest) {
+          URL.revokeObjectURL(oldest)
+          this.ownedUrls.delete(oldest)
+        }
+      }
+    }
+
     this.onCandidate({
       url,
       durationMs: message.durationMs,
@@ -70,6 +84,17 @@ function isBlobDetectedMessage(value: unknown): value is BlobDetectedMessage {
     value.type === 'audio.blob-detected' &&
     typeof value.blobUrl === 'string' &&
     typeof value.blobType === 'string' &&
-    typeof value.durationMs === 'number'
+    typeof value.durationMs === 'number' &&
+    (value.blobData === undefined || isAllowedAudioBuffer(value.blobData))
   )
+}
+
+function isAllowedAudioBuffer(value: unknown): value is ArrayBuffer {
+  try {
+    // Firefox delivers page messages across realms; instanceof rejects their ArrayBuffers.
+    const byteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')!.get!
+    return byteLength.call(value) <= 64 * 1024 * 1024
+  } catch {
+    return false
+  }
 }
