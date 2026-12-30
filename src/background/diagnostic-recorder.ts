@@ -17,8 +17,13 @@ export function registerDiagnosticRecorder() {
   let dropped = 0
   let persistenceError: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
-  let queue = chrome.storage.local
-    .get(KEY)
+  let queue = new Promise<Record<string, any>>((resolve, reject) => {
+    chrome.storage.local.get(KEY, (values) => {
+      const error = chrome.runtime.lastError
+      if (error) reject(new Error(error.message))
+      else resolve(values)
+    })
+  })
     .then((result) => {
       const stored = result[KEY]
       if (stored?.schemaVersion === 1 && Array.isArray(stored.records)) {
@@ -34,7 +39,13 @@ export function registerDiagnosticRecorder() {
       timer = null
     }
     try {
-      await chrome.storage.local.set({[KEY]: {schemaVersion: 1, sequence, dropped, records}})
+      await new Promise<void>((resolve, reject) => {
+        chrome.storage.local.set({[KEY]: {schemaVersion: 1, sequence, dropped, records}}, () => {
+          const error = chrome.runtime.lastError
+          if (error) reject(new Error(error.message))
+          else resolve()
+        })
+      })
       persistenceError = null
     } catch {
       persistenceError = 'Local storage write failed. This report includes the in-memory events.'

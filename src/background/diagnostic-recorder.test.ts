@@ -27,8 +27,8 @@ async function setup(enabled: boolean) {
     },
     storage: {
       local: {
-        get: vi.fn(async () => saved),
-        set: vi.fn(async (values) => Object.assign(saved, values)),
+        get: vi.fn((_key, callback) => { callback(saved) }),
+        set: vi.fn((values, callback) => { Object.assign(saved, values); callback() }),
       },
     },
   })
@@ -116,7 +116,11 @@ describe('local development diagnostics', () => {
   })
   it('can export in-memory events even if browser storage is full', async () => {
     const {diagnostics, command} = await setup(true)
-    vi.mocked(chrome.storage.local.set).mockRejectedValueOnce(new Error('Quota exceeded'))
+    vi.mocked(chrome.storage.local.set).mockImplementationOnce((_values, callback: any) => {
+      Object.assign(chrome.runtime, {lastError: {message: 'Quota exceeded'}})
+      callback()
+      Object.assign(chrome.runtime, {lastError: undefined})
+    })
     diagnostics.diagnosticInfo('audio.resolve.failed')
     const report = await command('diagnostics.export')
     expect(report.persistenceError).toContain('Local storage write failed')

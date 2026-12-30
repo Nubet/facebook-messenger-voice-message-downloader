@@ -6,7 +6,13 @@ export function DiagnosticsPanel() {
   async function run(type: 'diagnostics.export' | 'diagnostics.clear') {
     setBusy(true)
     try {
-      const result = await chrome.runtime.sendMessage({type})
+      const result = await new Promise<any>((resolve, reject) => {
+        chrome.runtime.sendMessage({type}, (response) => {
+          const error = chrome.runtime.lastError
+          if (error) reject(new Error(error.message))
+          else resolve(response)
+        })
+      })
       if (!result || result.error) throw new Error(result?.error ?? 'Diagnostics did not respond.')
       if (type === 'diagnostics.export') {
         const url = URL.createObjectURL(
