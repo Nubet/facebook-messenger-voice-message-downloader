@@ -17,27 +17,57 @@ function createCandidate(overrides: Partial<AudioCandidate> = {}): AudioCandidat
 }
 
 describe('audio correlation store', () => {
-  it('explains expired matches instead of reporting only a generic missing source', async () => {
+  it('retains all matched messages while models download and another message transcribes', async () => {
     let now = 1000
-    const events: Array<{name: string; details: Record<string, unknown>}> = []
-    const store = new AudioCorrelationStore({
-      now: () => now,
-      ttlMs: 100,
-      onDiagnostic: (name, details) => events.push({name, details}),
-    })
-    await store.registerPlayer('voice', 4000, context)
-    await store.registerAudio(createCandidate())
-    now += 101
-    expect(await store.getCandidate('voice', context)).toBeNull()
-    expect(events).toContainEqual({
-      name: 'correlation.expired',
-      details: expect.objectContaining({kind: 'match'}),
-    })
-    expect(events).toContainEqual({
-      name: 'correlation.resolve.rejected',
-      details: expect.objectContaining({playerId: 'voice', reason: 'no-matched-candidate'}),
-    })
+    const store = new AudioCorrelationStore({now: () => now})
+    const short = createCandidate({durationMs: 5187, source: 'blob'})
+    const long = createCandidate({durationMs: 88647, source: 'blob', url: 'blob:long'})
+    await store.registerPlayer('short', 5000, context)
+    await store.registerPlayer('long', 89000, context)
+    await store.registerAudio(long)
+    await store.registerAudio(short)
+    now += 90_000
+    await store.registerPlayer('long', 89000, context)
+    expect(await store.getCandidate('long', context, true)).toEqual(long)
+    expect(await store.getCandidate('long', context)).toEqual(long)
+    expect(await store.getCandidate('short', context, true)).toEqual(short)
+    expect(await store.getCandidate('long', {...context, documentId: 'other'})).toBeNull()
+    await store.clearTab(context.tabId!)
+    expect(await store.getCandidate('long', context)).toBeNull()
   })
+
+  it('restores matched blob URLs after a background worker restart', async () => {
+    let state: import('../../domain/audio/correlation-persistence').PersistedCorrelationState | null = null
+    const persistence = {
+      load: async () => state,
+      save: async (value: NonNullable<typeof state>) => {
+        state = value
+      },
+    }
+    const first = new AudioCorrelationStore({persistence, now: () => 1000})
+    const candidate = createCandidate({source: 'blob', url: 'blob:owned-by-content'})
+    await first.registerPlayer('voice', 4000, context)
+    await first.registerAudio(candidate)
+    const restarted = new AudioCorrelationStore({persistence, now: () => 100_000})
+    await restarted.registerPlayer('voice', 4000, context)
+    expect(await restarted.getCandidate('voice', context, true)).toEqual(candidate)
+  })
+
+  it('bounds matched sources and keeps other tabs when a tab closes', async () => {
+    let now = 0
+    const store = new AudioCorrelationStore({maxRecords: 2, now: () => now})
+    for (let index = 0; index < 3; index++) {
+      now += 1
+      const tabContext = {...context, tabId: index}
+      await store.registerPlayer(`voice-${index}`, 4000, tabContext)
+      await store.registerAudio(createCandidate({context: tabContext}))
+    }
+    expect(await store.getCandidate('voice-0', {...context, tabId: 0})).toBeNull()
+    await store.clearTab(1)
+    expect(await store.getCandidate('voice-1', {...context, tabId: 1})).toBeNull()
+    expect(await store.getCandidate('voice-2', {...context, tabId: 2})).not.toBeNull()
+  })
+
   it('records differing document contexts when duration alone cannot match audio', async () => {
     const events: Array<{name: string; details: Record<string, unknown>}> = []
     const store = new AudioCorrelationStore({

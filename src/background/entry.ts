@@ -18,6 +18,13 @@ const correlationStore = new AudioCorrelationStore({
 })
 registerTranscriptionHosts()
 
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void correlationStore.clearTab(tabId)
+})
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === 'loading') void correlationStore.clearTab(tabId)
+})
+
 const networkAudioSource = new NetworkAudioSource((candidate) => {
   if (candidate.context.tabId === null) return
 

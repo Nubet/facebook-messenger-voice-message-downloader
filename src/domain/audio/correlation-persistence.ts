@@ -14,6 +14,7 @@ export type PersistedAudioRecord = {
 }
 
 export type PersistedCorrelationState = {
+  matches?: (PersistedPlayerRecord & PersistedAudioRecord)[]
   players: PersistedPlayerRecord[]
   audio: PersistedAudioRecord[]
 }

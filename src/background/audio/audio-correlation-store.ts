@@ -35,7 +35,7 @@ export class AudioCorrelationStore {
   private readonly audio = new Map<string, AudioRecord>()
   private readonly readyCandidates = new Map<
     string,
-    {candidate: AudioCandidate; createdAt: number}
+    {playerId: string; candidate: AudioCandidate; createdAt: number}
   >()
   private readonly now: () => number
   private readonly persistence: StorePersistence
@@ -75,15 +75,27 @@ export class AudioCorrelationStore {
           context: record.candidate.context,
         })),
     })
+    const existing = this.readyCandidates.get(playerKey)
+    if (
+      existing &&
+      Math.abs(existing.candidate.durationMs - durationMs) <= this.durationToleranceMs
+    ) {
+      this.players.delete(playerKey)
+      this.log('correlation.match.reused', {playerId, ageMs: this.now() - existing.createdAt})
+      return {playerId, candidate: existing.candidate}
+    }
+    this.readyCandidates.delete(playerKey)
     this.players.delete(playerKey)
 
     const match = this.findAudioMatch(durationMs, context)
     if (match) {
       this.audio.delete(match.key)
       this.readyCandidates.set(this.getPlayerKey(playerId, context), {
+        playerId,
         candidate: match.record.candidate,
         createdAt: this.now(),
       })
+      this.enforceLimit()
       await this.persist()
       this.log('correlation.matched', {
         playerId,
@@ -121,9 +133,11 @@ export class AudioCorrelationStore {
     if (match) {
       this.players.delete(match.key)
       this.readyCandidates.set(this.getPlayerKey(match.record.playerId, match.record.context), {
+        playerId: match.record.playerId,
         candidate,
         createdAt: this.now(),
       })
+      this.enforceLimit()
       await this.persist()
       this.log('correlation.matched', {
         playerId: match.record.playerId,
@@ -222,6 +236,20 @@ export class AudioCorrelationStore {
     return candidate
   }
 
+  async clearTab(tabId: number) {
+    await this.readyPromise
+    for (const [key, record] of this.players) {
+      if (record.context.tabId === tabId) this.players.delete(key)
+    }
+    for (const records of [this.audio, this.readyCandidates]) {
+      for (const [key, record] of records) {
+        if (record.candidate.context.tabId === tabId) records.delete(key)
+      }
+    }
+    this.log('correlation.tab.cleared', {tabId})
+    await this.persist()
+  }
+
   private async restore() {
     const state = await this.persistence.load().catch(() => null)
     if (!state) return
@@ -238,6 +266,15 @@ export class AudioCorrelationStore {
       }
     })
 
+    for (const record of state.matches ?? []) {
+      if (isPlayerRecord(record) && isAudioRecord(record)) {
+        this.readyCandidates.set(this.getPlayerKey(record.playerId, record.context), {
+          playerId: record.playerId,
+          candidate: record.candidate,
+          createdAt: record.createdAt,
+        })
+      }
+    }
     this.cleanup()
   }
 
@@ -290,27 +327,20 @@ export class AudioCorrelationStore {
       }
     }
 
-    for (const [key, record] of this.readyCandidates) {
-      if (record.createdAt < expiresAt) {
-        this.log('correlation.expired', {kind: 'match', key})
-        this.readyCandidates.delete(key)
-      }
-    }
-
+    // A matched source belongs to its document, not to the short discovery window.
+    // Blob URLs remain owned by the content script until it stops or evicts them.
     this.enforceLimit()
   }
 
   private enforceLimit() {
-    while (this.players.size + this.audio.size > this.maxRecords) {
-      const oldestPlayer = this.getOldest(this.players)
-      const oldestAudio = this.getOldest(this.audio)
-
-      if (!oldestAudio || (oldestPlayer && oldestPlayer.createdAt <= oldestAudio.createdAt)) {
-        if (!oldestPlayer) return
-        this.players.delete(oldestPlayer.key)
-      } else {
-        this.audio.delete(oldestAudio.key)
-      }
+    while (this.players.size + this.audio.size + this.readyCandidates.size > this.maxRecords) {
+      const oldest = [this.players, this.audio, this.readyCandidates]
+        .map((records) => ({records, oldest: this.getOldest<{createdAt: number}>(records)}))
+        .filter((entry) => entry.oldest !== null)
+        .sort((left, right) => left.oldest!.createdAt - right.oldest!.createdAt)[0]
+      if (!oldest?.oldest) return
+      oldest.records.delete(oldest.oldest.key)
+      this.log('correlation.evicted', {reason: 'capacity', key: oldest.oldest.key})
     }
   }
 
@@ -334,6 +364,11 @@ export class AudioCorrelationStore {
 
   private serialize(): PersistedCorrelationState {
     return {
+      matches: [...this.readyCandidates.values()].map((record) => ({
+        ...record,
+        durationMs: record.candidate.durationMs,
+        context: record.candidate.context,
+      })),
       players: [...this.players.values()],
       audio: [...this.audio.values()].filter((record) => record.candidate.source !== 'blob'),
     }
