@@ -31,6 +31,7 @@ export function injectDownloadButton(
       await onDownload()
       if (disposed) return
       button.textContent = 'Download started'
+        button.setAttribute('aria-label', 'Download started')
       resetTimer = window.setTimeout(() => {
         button.textContent = 'Download'
         button.setAttribute('aria-label', 'Download voice message')
