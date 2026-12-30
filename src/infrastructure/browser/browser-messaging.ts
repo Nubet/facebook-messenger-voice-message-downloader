@@ -2,6 +2,8 @@ import type {AudioCandidate} from '../../domain/audio/audio-candidate'
 import {
   isAudioDetectedMessage,
   isPlayerRegisteredMessage,
+  isPlayerUnregisteredMessage,
+  type PlayerUnregisteredMessage,
   type AudioDetectedMessage,
   type PlayerRegisteredMessage,
 } from '../../messaging/audio-messages'
@@ -16,7 +18,7 @@ import {
   type DownloadRequestedMessage,
   type DownloadResult,
 } from '../../messaging/download-messages'
-import {diagnosticError, diagnosticInfo} from '../../shared/diagnostics'
+import {diagnosticError, diagnosticInfo, getDiagnosticTrace} from '../../shared/diagnostics'
 
 type AudioCandidateListener = (
   candidate: AudioCandidate,
@@ -53,7 +55,11 @@ export const browserMessaging = {
   sendPlayerRegistration(registration: PlayerRegistration) {
     return new Promise<void>((resolve, reject) => {
       chrome.runtime.sendMessage(
-        {type: 'player.registered', ...registration} satisfies PlayerRegisteredMessage,
+        {
+          type: 'player.registered',
+          ...registration,
+          trace: getDiagnosticTrace(registration.playerId),
+        } satisfies PlayerRegisteredMessage,
         () => {
           const error = chrome.runtime.lastError
           if (error) {
@@ -67,6 +73,31 @@ export const browserMessaging = {
     })
   },
 
+  sendPlayerRemoval(playerId: string, context: ExecutionContext) {
+    chrome.runtime.sendMessage(
+      {type: 'player.unregistered', playerId, context} satisfies PlayerUnregisteredMessage,
+      () => void chrome.runtime.lastError
+    )
+  },
+
+  subscribeToPlayerRemovals(
+    listener: (message: PlayerUnregisteredMessage, sender: chrome.runtime.MessageSender) => Promise<void>
+  ) {
+    const handleMessage = (
+      message: unknown,
+      sender: chrome.runtime.MessageSender,
+      respond: (result: DownloadResult) => void
+    ) => {
+      if (!isPlayerUnregisteredMessage(message)) return
+      void listener(message, sender)
+        .then(() => respond({success: true}))
+        .catch((error: unknown) => respond({success: false, error: getErrorMessage(error)}))
+      return true
+    }
+    chrome.runtime.onMessage.addListener(handleMessage)
+    return () => chrome.runtime.onMessage.removeListener(handleMessage)
+  },
+
   requestDownload(
     playerId: string,
     context: ExecutionContext,
@@ -74,7 +105,13 @@ export const browserMessaging = {
   ): Promise<DownloadResult> {
     return new Promise((resolve) => {
       chrome.runtime.sendMessage(
-        {type: 'download.requested', playerId, context, downloadFormat} satisfies DownloadRequestedMessage,
+        {
+          type: 'download.requested',
+          playerId,
+          context,
+          downloadFormat,
+          trace: getDiagnosticTrace(playerId),
+        } satisfies DownloadRequestedMessage,
         (result?: DownloadResult) => {
           const error = chrome.runtime.lastError
           if (error) {
@@ -102,17 +139,19 @@ export const browserMessaging = {
   },
 
   sendBlobDownloadToTab(tabId: number, url: string, filename: string) {
-    return sendDownloadMessage(
-      tabId,
-      {type: 'download.blob', url, filename} satisfies BlobDownloadMessage
-    )
+    return sendDownloadMessage(tabId, {
+      type: 'download.blob',
+      url,
+      filename,
+    } satisfies BlobDownloadMessage)
   },
 
   sendConvertedDownloadToTab(tabId: number, url: string, filename: string) {
-    return sendDownloadMessage(
-      tabId,
-      {type: 'download.converted', url, filename} satisfies ConvertedDownloadMessage
-    )
+    return sendDownloadMessage(tabId, {
+      type: 'download.converted',
+      url,
+      filename,
+    } satisfies ConvertedDownloadMessage)
   },
 
   subscribeToAudioCandidates(listener: AudioCandidateListener) {
@@ -154,9 +193,11 @@ export const browserMessaging = {
     ) => {
       if (!isDownloadRequestedMessage(message)) return
 
-      void listener(message, sender).then(sendResponse).catch((error: unknown) => {
-        sendResponse({success: false, error: getErrorMessage(error)})
-      })
+      void listener(message, sender)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          sendResponse({success: false, error: getErrorMessage(error)})
+        })
       return true
     }
 
@@ -172,9 +213,11 @@ export const browserMessaging = {
     ) => {
       if (!isBlobDownloadMessage(message)) return
 
-      void listener(message).then(sendResponse).catch((error: unknown) => {
-        sendResponse({success: false, error: getErrorMessage(error)})
-      })
+      void listener(message)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          sendResponse({success: false, error: getErrorMessage(error)})
+        })
       return true
     }
 
@@ -190,9 +233,11 @@ export const browserMessaging = {
     ) => {
       if (!isConvertedDownloadMessage(message)) return
 
-      void listener(message).then(sendResponse).catch((error: unknown) => {
-        sendResponse({success: false, error: getErrorMessage(error)})
-      })
+      void listener(message)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          sendResponse({success: false, error: getErrorMessage(error)})
+        })
       return true
     }
 

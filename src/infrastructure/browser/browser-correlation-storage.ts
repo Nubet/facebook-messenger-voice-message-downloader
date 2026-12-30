@@ -49,5 +49,9 @@ export const browserCorrelationStorage: StorePersistence = {
 function isPersistedState(value: unknown): value is PersistedCorrelationState {
   if (!isRecord(value)) return false
 
-  return Array.isArray(value.players) && Array.isArray(value.audio)
+  return (
+    Array.isArray(value.players) &&
+    Array.isArray(value.audio) &&
+    (value.matches === undefined || Array.isArray(value.matches))
+  )
 }

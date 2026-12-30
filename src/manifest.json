@@ -29,9 +29,12 @@
     "downloads"
   ],
   "host_permissions": [
+    "https://www.facebook.com/*",
+    "https://www.messenger.com/*",
     "https://*.fbcdn.net/*",
     "https://*.fbsbx.com/*",
-    "https://*.cdninstagram.com/*"
+    "https://*.cdninstagram.com/*",
+    "https://raw.githubusercontent.com/*"
   ],
   "chromium:action": {
     "default_icon": {
@@ -80,5 +83,23 @@
         "content/entry.ts"
       ]
     }
+  ],
+  "chromium:content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "firefox:content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+  "chromium:web_accessible_resources": [
+    {
+      "resources": [
+        "transcription-runtime/index.html"
+      ],
+      "matches": [
+        "https://www.facebook.com/*",
+        "https://www.messenger.com/*"
+      ]
+    }
+  ],
+  "firefox:web_accessible_resources": [
+    "transcription-runtime/index.html"
   ]
 }

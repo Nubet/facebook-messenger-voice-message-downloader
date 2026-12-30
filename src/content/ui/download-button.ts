@@ -1,3 +1,5 @@
+import {userErrorMessage} from '../../ui/user-error-message'
+
 export type DownloadButtonCleanup = () => void
 
 export function injectDownloadButton(
@@ -5,66 +7,56 @@ export function injectDownloadButton(
   onDownload: () => Promise<void>
 ): DownloadButtonCleanup {
   const button = document.createElement('button')
+  const errorMessage = document.createElement('p')
+  errorMessage.className = 'error download_error'
+  errorMessage.setAttribute('role', 'alert')
+  errorMessage.hidden = true
   let resetTimer: number | null = null
-
+  let disposed = false
   button.type = 'button'
+  button.className = 'download'
   button.textContent = 'Download'
   button.setAttribute('aria-label', 'Download voice message')
-  button.style.cssText = [
-    'align-items:center',
-    'background:#1f2937',
-    'border:0',
-    'border-radius:999px',
-    'box-sizing:border-box',
-    'color:#fff',
-    'cursor:pointer',
-    'display:inline-flex',
-    'font:600 12px/1 system-ui,sans-serif',
-    'margin:6px 0 0 6px',
-    'min-height:28px',
-    'padding:0 10px',
-    'transition:background .15s ease,opacity .15s ease',
-    'vertical-align:middle',
-  ].join(';')
+  button.setAttribute('aria-live', 'polite')
 
-  const handleClick = () => {
-    if (button.disabled) return
-
+  const handleClick = async () => {
+    if (button.disabled || disposed) return
+    if (resetTimer !== null) window.clearTimeout(resetTimer)
+    errorMessage.hidden = true
     button.disabled = true
-    button.textContent = 'Downloading...'
-    button.style.cursor = 'default'
-    button.style.opacity = '0.65'
-
-    void onDownload()
-      .then(() => {
-        button.textContent = 'Downloaded'
-        button.style.background = '#16803c'
-      })
-      .catch((error: unknown) => {
-        button.textContent = 'Download failed'
-        button.title = error instanceof Error ? error.message : 'Download failed.'
-        button.style.background = '#b42318'
-      })
-      .finally(() => {
-        resetTimer = window.setTimeout(() => {
-          button.style.background = '#1f2937'
-          button.title = ''
-          button.disabled = false
-          button.textContent = 'Download'
-          button.style.cursor = 'pointer'
-          button.style.opacity = '1'
-          resetTimer = null
-        }, 2500)
-      })
-
+    button.dataset.state = 'working'
+    button.textContent = 'Downloading…'
+    button.setAttribute('aria-label', 'Downloading voice message')
+    try {
+      await onDownload()
+      if (disposed) return
+      button.textContent = 'Download started'
+        button.setAttribute('aria-label', 'Download started')
+      resetTimer = window.setTimeout(() => {
+        button.textContent = 'Download'
+        button.setAttribute('aria-label', 'Download voice message')
+        button.dataset.state = 'idle'
+        button.disabled = false
+        resetTimer = null
+      }, 2500)
+    } catch (error) {
+      if (disposed) return
+      button.textContent = 'Retry download'
+      button.setAttribute('aria-label', 'Retry downloading voice message')
+      button.dataset.state = 'error'
+      button.disabled = false
+      errorMessage.textContent = userErrorMessage(error, 'Could not download this voice message. Try again.')
+      errorMessage.hidden = false
+    }
   }
 
   button.addEventListener('click', handleClick)
-  target.appendChild(button)
-
+  target.append(button, errorMessage)
   return () => {
+    disposed = true
     button.removeEventListener('click', handleClick)
     if (resetTimer !== null) window.clearTimeout(resetTimer)
     button.remove()
+    errorMessage.remove()
   }
 }

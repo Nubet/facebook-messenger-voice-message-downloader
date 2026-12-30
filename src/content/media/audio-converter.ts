@@ -20,51 +20,13 @@
  * - Microsoft: RIFF file format
  *   https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-
  */
-import {diagnosticError, diagnosticInfo} from '../../shared/diagnostics'
+import {readAudio, decodeAudio} from '../../infrastructure/audio/audio-reader'
 
 const WAV_HEADER_SIZE = 44
 
-/**
- * Downloads `url`, decodes its audio data in the browser, writes a WAV Blob,
- * and starts a browser download with `filename`.
- *
- * `credentials: 'include'` is needed for Facebook CDN requests that depend
- * on the current browser session. It also works for `blob:` URLs, which are
- * scoped to the current page.
- */
 export async function downloadAsWav(url: string, filename: string) {
-  diagnosticInfo('wav.fetch.start', {url: describeUrl(url), filename})
-  const response = await fetch(url, {credentials: 'include'})
-  if (!response.ok) throw new Error(`Audio request failed: ${response.status}`)
-
-  const audioData = await response.arrayBuffer()
-  diagnosticInfo('wav.fetch.complete', {url: describeUrl(url), bytes: audioData.byteLength})
-  const context = new AudioContext()
-
-  try {
-    // decodeAudioData accepts the compressed OGG/Opus bytes and returns raw
-    // PCM samples in an AudioBuffer. The copy avoids implementations that
-    // detach or reuse the original response buffer.
-    const decoded = await context.decodeAudioData(audioData.slice(0))
-    diagnosticInfo('wav.decode.complete', {
-      channels: decoded.numberOfChannels,
-      sampleRate: decoded.sampleRate,
-      frames: decoded.length,
-    })
-    const wav = encodeWav(decoded)
-    triggerDownload(wav, filename)
-  } finally {
-    await context.close()
-  }
-}
-
-function describeUrl(url: string) {
-  try {
-    const parsed = new URL(url)
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`
-  } catch {
-    return `${url.slice(0, 100)}${url.length > 100 ? '...' : ''}`
-  }
+  const decoded = await decodeAudio(await readAudio(url))
+  triggerDownload(encodeWav(decoded), filename)
 }
 
 /**

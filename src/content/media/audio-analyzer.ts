@@ -1,10 +1,25 @@
 import type {AudioCandidate} from '../../domain/audio/audio-candidate'
+import {diagnosticInfo, diagnosticError} from '../../shared/diagnostics'
 
 export async function resolveAudioDuration(candidate: AudioCandidate) {
   if (candidate.durationMs > 0) return candidate
 
-  const durationMs = await readAudioDuration(candidate.url)
-  return {...candidate, durationMs}
+  diagnosticInfo('audio.metadata.started', {url: candidate.url, context: candidate.context})
+  try {
+    const durationMs = await readAudioDuration(candidate.url)
+    diagnosticInfo('audio.metadata.completed', {
+      url: candidate.url,
+      durationMs,
+      context: candidate.context,
+    })
+    return {...candidate, durationMs}
+  } catch (error) {
+    diagnosticError('audio.metadata.failed', error, {
+      url: candidate.url,
+      context: candidate.context,
+    })
+    throw error
+  }
 }
 
 function readAudioDuration(url: string) {
@@ -24,9 +39,7 @@ function readAudioDuration(url: string) {
     audio.addEventListener(
       'loadedmetadata',
       () => {
-        const durationMs = Number.isFinite(audio.duration)
-          ? Math.round(audio.duration * 1000)
-          : 0
+        const durationMs = Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : 0
         cleanup()
         resolve(durationMs)
       },

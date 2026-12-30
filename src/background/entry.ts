@@ -1,4 +1,7 @@
+import {readAudio} from '../infrastructure/audio/audio-reader'
+import {fingerprintAudio} from '../infrastructure/audio/audio-fingerprint'
 import {NetworkAudioSource} from './media/network-audio-source'
+import {registerTranscriptionHosts} from './transcription-hosts'
 import {browserMessaging} from '../infrastructure/browser/browser-messaging'
 import {browserStorage} from '../infrastructure/browser/browser-storage'
 import {browserCorrelationStorage} from '../infrastructure/browser/browser-correlation-storage'
@@ -6,14 +9,30 @@ import {browserDownloads} from '../infrastructure/browser/browser-downloads'
 import {isAllowedDownloadUrl, getDownloadFilename} from '../domain/download/download-policy'
 import {AudioCorrelationStore} from './audio/audio-correlation-store'
 import type {ExecutionContext} from '../domain/audio/execution-context'
-import {
-  diagnosticError,
-  diagnosticInfo,
-  setDiagnosticsEnabled,
-} from '../shared/diagnostics'
+import {diagnosticError, diagnosticInfo, adoptDiagnosticTrace} from '../shared/diagnostics'
+import {registerDiagnosticRecorder} from './diagnostic-recorder'
+
+registerDiagnosticRecorder()
 
 const correlationStore = new AudioCorrelationStore({
   persistence: browserCorrelationStorage,
+  onDiagnostic: diagnosticInfo,
+})
+registerTranscriptionHosts()
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id !== chrome.runtime.id || sender.tab?.id === undefined ||
+      !message || message.type !== 'audio.revoked' || typeof message.url !== 'string' ||
+      !message.url.startsWith('blob:')) return
+  void correlationStore.revokeAudio(message.url, {
+    tabId: sender.tab.id, frameId: sender.frameId ?? 0, documentId: sender.documentId,
+  })
+})
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void correlationStore.clearTab(tabId)
+})
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === 'loading') void correlationStore.clearTab(tabId)
 })
 
 const networkAudioSource = new NetworkAudioSource((candidate) => {
@@ -22,14 +41,51 @@ const networkAudioSource = new NetworkAudioSource((candidate) => {
   browserMessaging.sendAudioCandidateToTab(candidate.context.tabId, candidate)
 })
 
+chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+  if (
+    !message ||
+    typeof message !== 'object' ||
+    !('type' in message) ||
+    message.type !== 'audio.resolve' ||
+    !('playerId' in message) ||
+    typeof message.playerId !== 'string' ||
+    sender.tab?.id === undefined
+  )
+    return
+  if (
+    !sender.url ||
+    !['https://www.facebook.com', 'https://www.messenger.com'].includes(new URL(sender.url).origin)
+  )
+    return
+  const context: ExecutionContext = {
+    tabId: sender.tab.id,
+    frameId: sender.frameId ?? 0,
+    documentId: sender.documentId,
+  }
+  adoptDiagnosticTrace(
+    message.playerId,
+    'trace' in message
+      ? (message.trace as import('../shared/diagnostics').DiagnosticTrace)
+      : undefined
+  )
+  diagnosticInfo('audio.resolve.background', {playerId: message.playerId, context})
+  void resolveUniqueCandidate(message.playerId, context)
+    .then((candidate) => {
+      respond(
+        candidate && isAllowedDownloadUrl(candidate.url)
+          ? {candidate}
+          : {error: 'Audio is not ready yet. Play the voice message briefly, then try again.'}
+      )
+    })
+    .catch(() => respond({error: 'Could not locate this voice message.'}))
+  return true
+})
+
 void browserStorage.getSettings().then((settings) => {
-  setDiagnosticsEnabled(settings.diagnostics)
   if (settings.enabled) networkAudioSource.start()
 })
 
 browserStorage.subscribeToSettings((settings) => {
-  setDiagnosticsEnabled(settings.diagnostics)
-
   if (settings.enabled) {
     networkAudioSource.start()
     return
@@ -39,18 +95,54 @@ browserStorage.subscribeToSettings((settings) => {
 })
 
 browserMessaging.subscribeToAudioCandidates((candidate, sender) => {
-  void correlationStore.registerAudio(withSenderContext(candidate, sender))
+  const scoped = withSenderContext(candidate, sender)
+  diagnosticInfo('audio.candidate.received', {candidate: scoped})
+  void correlationStore.registerAudio(scoped)
+    .catch((error) => diagnosticError('correlation.register-audio.failed', error))
 })
 
+async function resolveUniqueCandidate(playerId: string, context: ExecutionContext) {
+  const sources = await correlationStore.getIdentityCandidates(playerId, context)
+  // Read network bytes only to resolve a small set of competing sources on demand.
+  // A large set remains ambiguous rather than fetching an entire chat's media.
+  if (sources.length > 1 && sources.length <= 4) {
+    for (const candidate of sources) {
+      if (
+        candidate.source !== 'network' ||
+        candidate.contentHash ||
+        !isAllowedDownloadUrl(candidate.url)
+      ) continue
+      try {
+        diagnosticInfo('audio.fingerprint.started', {playerId, url: candidate.url})
+        const bytes = await readAudio(candidate.url, AbortSignal.timeout(10_000))
+        await correlationStore.updateContentHash(candidate, await fingerprintAudio(bytes))
+        diagnosticInfo('audio.fingerprint.completed', {
+          playerId, source: candidate.source, bytes: bytes.byteLength,
+        })
+      } catch (error) {
+        diagnosticError('audio.fingerprint.failed', error, {playerId, url: candidate.url})
+      }
+    }
+  }
+  return correlationStore.getCandidate(playerId, context, true)
+}
+
 browserMessaging.subscribeToPlayerRegistrations(async (registration, sender) => {
+  adoptDiagnosticTrace(registration.playerId, registration.trace)
   await correlationStore.registerPlayer(
     registration.playerId,
     registration.durationMs,
-    withSenderContext(registration, sender).context
+    withSenderContext(registration, sender).context,
+    registration.sourceUrl
   )
 })
 
-  browserMessaging.subscribeToDownloadRequests((request, sender) => {
+browserMessaging.subscribeToPlayerRemovals((message, sender) =>
+  correlationStore.unregisterPlayer(message.playerId, withSenderContext(message, sender).context)
+)
+
+browserMessaging.subscribeToDownloadRequests((request, sender) => {
+  adoptDiagnosticTrace(request.playerId, request.trace)
   return handleDownloadRequest(
     request.playerId,
     request.downloadFormat,
@@ -62,7 +154,7 @@ async function handleDownloadRequest(
   playerId: string,
   downloadFormat: 'original' | 'wav',
   context: ExecutionContext
-) : Promise<import('../messaging/download-messages').DownloadResult> {
+): Promise<import('../messaging/download-messages').DownloadResult> {
   const operationId = `download-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   diagnosticInfo('download.requested', {operationId, playerId, downloadFormat, context})
 
@@ -85,9 +177,7 @@ async function handleDownloadRequest(
     return {success: false, error: 'Audio URL is not allowed.'}
   }
 
-  const filename = getDownloadFilename(
-    downloadFormat === 'wav' ? 'audio/wav' : candidate.mimeType
-  )
+  const filename = getDownloadFilename(downloadFormat === 'wav' ? 'audio/wav' : candidate.mimeType)
 
   if (downloadFormat === 'wav') {
     if (context.tabId === null) return {success: false, error: 'Active tab not found.'}
