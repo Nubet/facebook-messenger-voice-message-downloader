@@ -1,11 +1,12 @@
 import {AUDIO_LANGUAGES, MODELS, formatBytes, languageName} from '../../domain/models/catalog'
 import {INITIAL_RUNTIME, type RuntimeSnapshot} from '../../messaging/transcription-messages'
 import {injectDownloadButton} from './download-button'
+import type {Transcript} from '../../domain/transcription/transcription'
 
 export type VoiceActions = {
-  start(language: string): Promise<void>
+  start(language: string, reuse: boolean): Promise<Transcript | void>
   command(command: import('../../messaging/transcription-messages').RuntimeCommand): Promise<void>
-  close(): void
+  cancel(): void
 }
 
 export function injectVoiceActions(
@@ -115,7 +116,7 @@ export function injectVoiceActions(
     localError = error instanceof Error ? error.message : 'Transcription failed.'
     render()
   }
-  async function start() {
+  async function start(reuse = false) {
     const currentAttempt = ++attempt
     localError = null
     panel.hidden = false
@@ -125,7 +126,11 @@ export function injectVoiceActions(
     if (!dialog.open) dialog.showModal()
     prepared = true
     try {
-      await actions.start(language)
+      const cached = await actions.start(language, reuse)
+      if (currentAttempt === attempt && cached) {
+        state = {...state, transcription: {status: 'done', result: cached}}
+        transcribe.textContent = 'View transcript'
+      }
     } catch (error) {
       if (currentAttempt !== attempt) return
       prepared = false
@@ -138,14 +143,18 @@ export function injectVoiceActions(
     }
   }
   function close() {
-    attempt++
     panel.hidden = true
     dialog.close()
-    prepared = false
-    starting = false
-    localError = null
-    actions.close()
     transcribe.focus()
+  }
+  function cancel() {
+    attempt++
+    starting = false
+    prepared = false
+    actions.cancel()
+    state = {...state, transcription: {status: 'idle'}}
+    transcribe.textContent = 'Transcribe'
+    render()
   }
   function render() {
     if (disposed || panel.hidden) return
@@ -264,7 +273,8 @@ export function injectVoiceActions(
     } else if (task.status === 'error') {
       panel.append(text(task.message, 'error'))
     }
-    controls.append(button(busy ? 'Cancel' : 'Exit', close))
+    if (busy) controls.append(button('Cancel transcription', cancel))
+    controls.append(button('Exit', close))
     panel.append(controls)
     const privacy = document.createElement('small')
     privacy.textContent =
@@ -283,11 +293,18 @@ export function injectVoiceActions(
       panel.querySelector('select')?.focus()
       return
     }
-    void start().then(() => panel.querySelector('select')?.focus())
+    if (prepared || state.transcription.status === 'done') {
+      panel.hidden = false
+      render()
+      dialog.showModal()
+    } else void start(true)
   }
   return {
     update(snapshot: RuntimeSnapshot) {
       state = snapshot
+      transcribe.textContent = snapshot.transcription.status === 'done'
+        ? 'View transcript'
+        : snapshot.transcription.status === 'working' ? 'Transcribing…' : 'Transcribe'
       render()
     },
     setLanguage(value: string) {

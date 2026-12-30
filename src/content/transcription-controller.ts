@@ -6,14 +6,20 @@ import {readAudio} from '../infrastructure/audio/audio-reader'
 import {isRuntimeCommand} from '../messaging/transcription-messages'
 import {injectVoiceActions} from './ui/transcription-panel'
 import {diagnosticInfo, startDiagnosticSpan, adoptDiagnosticTrace} from '../shared/diagnostics'
+import {TranscriptCache} from '../application/transcription/transcript-cache'
 
 /** Owns the active player and its UI; browser/runtime details stay outside the use case. */
 export class ContentTranscriptionController {
   private runtime = new TranscriptionRuntimeClient()
-  private active: {id: string; ui: ReturnType<typeof injectVoiceActions>} | null = null
+  private active: {id: string; ui: ReturnType<typeof injectVoiceActions> | null; source?: string} | null = null
+  private transcripts = new TranscriptCache()
   private generation = 0
   private reading: AbortController | null = null
-  private unsubscribe = this.runtime.subscribe((snapshot) => this.active?.ui.update(snapshot))
+  private unsubscribe = this.runtime.subscribe((snapshot) => {
+    if (snapshot.transcription.status === 'done' && this.active?.source)
+      this.transcripts.set(this.active.source, snapshot.transcription.result)
+    this.active?.ui?.update(snapshot)
+  })
 
   constructor() {
     chrome.runtime.onConnect.addListener(this.connectModels)
@@ -54,7 +60,7 @@ export class ContentTranscriptionController {
 
   attachPlayer(playerId: string, player: DetectedPlayer, download: () => Promise<void>) {
     const ui = injectVoiceActions(player.injectionTarget, download, {
-      start: async (language) => {
+      start: async (language, reuse) => {
         const span = startDiagnosticSpan(
           'transcription.prepare',
           {
@@ -68,7 +74,7 @@ export class ContentTranscriptionController {
         try {
           if (player.durationMs > 600_000)
             throw new Error('Transcription supports voice messages up to 10 minutes.')
-          if (this.active?.id !== playerId) this.active?.ui.hide()
+          if (this.active?.id !== playerId) this.active?.ui?.hide()
           const generation = ++this.generation
           this.reading?.abort()
           const abort = new AbortController()
@@ -78,6 +84,12 @@ export class ContentTranscriptionController {
           abort.signal.throwIfAborted()
           const url = await resolvePlayerAudio(playerId, player.root, player.durationMs)
           abort.signal.throwIfAborted()
+          const cached = this.transcripts.get(url)
+          if (this.active?.id === playerId) this.active.source = url
+          if (reuse && cached && (language === 'auto' || cached.language === language)) {
+            span.end()
+            return cached
+          }
           const audio = url.startsWith('blob:') ? await readAudio(url, abort.signal) : url
           if (this.generation !== generation || !player.root.isConnected) {
             span.end()
@@ -91,7 +103,7 @@ export class ContentTranscriptionController {
         }
       },
       command: (command) => this.runtime.command(command),
-      close: () => {
+      cancel: () => {
         if (this.active?.id === playerId) this.cancel()
       },
     })
@@ -100,7 +112,7 @@ export class ContentTranscriptionController {
       .then((language) => ui.setLanguage(language))
       .catch(() => {})
     return () => {
-      if (this.active?.id === playerId) this.cancel()
+      if (this.active?.id === playerId) this.active.ui = null
       ui.dispose()
     }
   }
@@ -116,6 +128,7 @@ export class ContentTranscriptionController {
     this.reading?.abort()
     this.generation++
     this.active = null
+    this.transcripts.clear()
     this.unsubscribe()
     this.runtime.dispose()
     chrome.runtime.onConnect.removeListener(this.connectModels)
